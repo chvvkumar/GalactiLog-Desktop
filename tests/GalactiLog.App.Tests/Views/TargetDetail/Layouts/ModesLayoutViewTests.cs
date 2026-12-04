@@ -368,10 +368,12 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
     // The plot is what the card leaves under its header line and over the timeline: 102 of 180,
     // 46 of 124.
     [AvaloniaTheory]
-    [InlineData(1600d, 900d, 11, ModesLayoutView.ChartHeightDefault)]
-    [InlineData(1280d, 800d, 7, ModesLayoutView.ChartHeightDefault)]
-    [InlineData(1280d, 720d, 6, 154d)]
-    [InlineData(1280d, 600d, 3, ModesLayoutView.ChartFloor)]
+    [InlineData(1600d, 900d, 15, ModesLayoutView.ChartHeightDefault)]
+    [InlineData(1280d, 800d, 10, ModesLayoutView.ChartHeightDefault)]
+    [InlineData(1280d, 720d, 7, ModesLayoutView.ChartHeightDefault)]
+    [InlineData(1280d, 660d, 6, 169d)]
+    [InlineData(1280d, 600d, 5, ModesLayoutView.ChartFloor)]
+    [InlineData(960d, 600d, 5, ModesLayoutView.ChartFloor)]
     public void NightReview_TheLaneIsWholeAtRest_AndGivesHeightBackBeforeTheRowsGo(double width, double height, int least, double lane)
     {
         // Red if the lane's plot is cut by the lanes viewport at rest, the lane is not the height
