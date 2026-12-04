@@ -799,7 +799,11 @@ public sealed partial class SessionCardViewModel : ObservableObject, IStripItem,
             }
 
             var count = detail.Frames.Count(flagged);
-            var pill = new OutlierPillViewModel(filter, string.Format(CultureInfo.InvariantCulture, "{0} outliers ({1})", metric, count), count)
+            var pill = new OutlierPillViewModel(
+                filter,
+                string.Format(CultureInfo.InvariantCulture, "{0} outliers ({1})", metric, count),
+                count,
+                string.Format(CultureInfo.InvariantCulture, "{0} {1}", metric, count))
             {
                 IsActive = filter == active,
             };

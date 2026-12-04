@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -22,11 +23,55 @@ public partial class FrameTableView : UserControl
     public static readonly StyledProperty<Control?> ToolbarContentProperty =
         AvaloniaProperty.Register<FrameTableView, Control?>(nameof(ToolbarContent));
 
-    /// <summary>Drawn in the toolbar between the count and the actions, wrapping inside that space.</summary>
+    /// <summary>Drawn in the toolbar before the actions, wrapping inside that space.</summary>
     public Control? ToolbarContent
     {
         get => GetValue(ToolbarContentProperty);
         set => SetValue(ToolbarContentProperty, value);
+    }
+
+    public static readonly StyledProperty<bool> HasCompactActionsProperty =
+        AvaloniaProperty.Register<FrameTableView, bool>(nameof(HasCompactActions));
+
+    /// <summary>True draws the toolbar's three actions as glyphs, each with its label as its tip;
+    /// the label stays the button's content, so it stays its accessible name.</summary>
+    public bool HasCompactActions
+    {
+        get => GetValue(HasCompactActionsProperty);
+        set => SetValue(HasCompactActionsProperty, value);
+    }
+
+    // The compact form's tips, each following its button's label; empty in the labelled form.
+    private readonly List<IDisposable> _actionTips = [];
+
+    // The label is the content in both forms; the compact one draws a glyph in its place through
+    // the content template and repeats the label, live, as the tip.
+    private void ApplyActionForm()
+    {
+        _actionTips.ForEach(tip => tip.Dispose());
+        _actionTips.Clear();
+        foreach (var (button, icon) in new[]
+        {
+            (CopySelectedPathsButton, "IconCopyPaths"),
+            (RevealSelectedButton, "IconReveal"),
+            (FrameColumnPicker, "IconColumns"),
+        })
+        {
+            if (HasCompactActions && FrameTableToolbar.Resources[icon] is Geometry glyph)
+            {
+                button.ContentTemplate = new FuncDataTemplate<object?>(
+                    (_, _) => new Avalonia.Controls.Shapes.Path { Classes = { "icon-glyph" }, Width = 16, Height = 16, Data = glyph },
+                    supportsRecycling: false);
+                button.Padding = new Thickness(5, 0);
+                _actionTips.Add(button.Bind(ToolTip.TipProperty, button.GetObservable(ContentProperty)));
+            }
+            else
+            {
+                button.ClearValue(ContentTemplateProperty);
+                button.ClearValue(PaddingProperty);
+                button.ClearValue(ToolTip.TipProperty);
+            }
+        }
     }
 
     // Held only while attached: a rebuilt table view adopts the same control, so a detached one lets it go.
@@ -134,6 +179,11 @@ public partial class FrameTableView : UserControl
         if (change.Property == ToolbarContentProperty && this.IsAttachedToVisualTree())
         {
             ToolbarSlot.Content = ToolbarContent;
+        }
+
+        if (change.Property == HasCompactActionsProperty)
+        {
+            ApplyActionForm();
         }
 
         if (change.Property == FontSizeProperty)
