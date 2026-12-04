@@ -5,18 +5,25 @@
             x:DataType="detail:SessionCardViewModel"
             Orientation="Vertical">
   <!-- Spec 12.4's "Compare to" in the shared ToggleButton style (none is declared here), on a
-       line that wraps because the vertical panel around it bounds its width. -->
+       line that wraps because the vertical panel around it bounds its width. Each button's tip
+       and accessible name say the whole choice, so the segment reads without its label where a
+       host hides it. -->
   <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4">
-    <TextBlock Classes="t-label"
+    <TextBlock x:Name="CompareToLabel"
+               Classes="t-label"
                Text="Compare to"
                VerticalAlignment="Center"
                Foreground="{DynamicResource ColorTextTertiary}" />
     <!-- Two way over one property, so both buttons can never read unchecked. -->
     <ToggleButton x:Name="CompareToSession"
                   Content="This session"
+                  ToolTip.Tip="Compare to this session"
+                  AutomationProperties.Name="Compare to this session"
                   IsChecked="{Binding IsSessionBaseline, Mode=TwoWay}" />
     <ToggleButton x:Name="CompareToRig"
                   Content="This rig"
+                  ToolTip.Tip="Compare to this rig"
+                  AutomationProperties.Name="Compare to this rig"
                   IsChecked="{Binding !IsSessionBaseline, Mode=TwoWay}" />
   </WrapPanel>
 </StackPanel>

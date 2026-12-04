@@ -10,12 +10,14 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia;
+using Avalonia.Automation;
 using GalactiLog.App.Controls;
 using GalactiLog.App.Services;
 using GalactiLog.App.Tests.TestSupport;
 using GalactiLog.App.ViewModels.CustomColumns;
 using GalactiLog.App.ViewModels.TargetDetail;
 using GalactiLog.App.ViewModels;
+using GalactiLog.App.Views.TargetDetail.Layouts;
 using GalactiLog.App.Views.TargetDetail.Parts;
 using GalactiLog.Core.Help;
 using GalactiLog.Core.Phd2;
@@ -172,64 +174,75 @@ public class FramesPartTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public void FramesPart_TheTallyCounts_RenderInTheBandInks()
+    public void FramesPart_TheTallyChips_CarryADotInEachBandsInk_AndTheTablesCounts()
     {
+        // Red if a chip's dot is not its band's ink, a count is not the table's, or a count takes
+        // the band's ink as well: the dot carries the colour and the figure reads in the page ink.
         var (part, harness) = GradedPart();
         using var scope = harness;
+        var table = harness.Card.FrameTable!;
 
         Assert.True(Application.Current!.TryFindResource("ColorSuccess", out var success));
         Assert.True(Application.Current!.TryFindResource("ColorWarning", out var warning));
         Assert.True(Application.Current!.TryFindResource("ColorError", out var error));
+        Assert.True(Application.Current!.TryFindResource("ColorTextPrimary", out var primary));
 
-        var good = part.Named<TextBlock>("TallyGoodCount");
-        var watch = part.Named<TextBlock>("TallyWatchCount");
-        var reject = part.Named<TextBlock>("TallyRejectCount");
+        foreach (var (band, brush, count) in new[]
+        {
+            ("Good", success, table.GoodCount), ("Watch", warning, table.WatchCount), ("Reject", error, table.RejectCount),
+        })
+        {
+            var dot = part.Named<Shapes.Ellipse>($"Tally{band}Dot");
+            var figure = part.Named<TextBlock>($"Tally{band}Count");
+            Assert.True(dot.IsEffectivelyVisible && dot.Bounds.Width > 0, $"the {band} dot is not drawn");
+            Assert.Equal(((ISolidColorBrush)brush!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(dot.Fill).Color);
+            Assert.Equal(count.ToString(System.Globalization.CultureInfo.InvariantCulture), figure.Text);
+            Assert.Equal(((ISolidColorBrush)primary!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(figure.Foreground).Color);
 
-        Assert.Equal(
-            ((ISolidColorBrush)success!).Color,
-            Assert.IsAssignableFrom<ISolidColorBrush>(good.Foreground).Color);
-        Assert.Equal(
-            ((ISolidColorBrush)warning!).Color,
-            Assert.IsAssignableFrom<ISolidColorBrush>(watch.Foreground).Color);
-        Assert.Equal(
-            ((ISolidColorBrush)error!).Color,
-            Assert.IsAssignableFrom<ISolidColorBrush>(reject.Foreground).Color);
+            // The chip reads dot, name, count from the left.
+            var chip = Assert.IsAssignableFrom<Panel>(dot.Parent);
+            Assert.Equal([band, figure.Text], chip.Children.OfType<TextBlock>().Select(block => block.Text));
+            Assert.True(dot.Bounds.X < figure.Bounds.X, $"the {band} dot is not before its count");
+        }
 
         // And the three brushes carry the three colours spec 12.4's band table names: the *Value
         // keys are Color resources and the markup binds the brushes built from them.
         Assert.True(Application.Current!.TryFindResource("ColorSuccessValue", out var successValue));
-        Assert.Equal((Color)successValue!, ((ISolidColorBrush)success).Color);
+        Assert.Equal((Color)successValue!, ((ISolidColorBrush)success!).Color);
+
+        // The mean score follows the chips as quiet text.
+        Assert.Equal(table.HasMeanScore, part.Named<TextBlock>("TallyMeanScore").IsEffectivelyVisible);
+        Assert.Equal(table.MeanScoreText, part.Named<TextBlock>("TallyMeanScore").Text);
     }
 
-    [AvaloniaFact]
-    public void FramesPart_TheTallyAndLegend_AreAboveTheTable()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FramesPart_TheChromeIsAboveTheTable_WhichIsOnTheStarredRow(bool compact)
     {
-        // Spec 12.4: "The three lines above the table are Auto rows of the Frames section itself
-        // and the table is its starred row". FramesChrome is a StackPanel and the table is not
-        // inside it, which is what keeps the table in a bounded parent.
-        var (part, harness) = GradedPart();
+        // Spec 12.4: the chrome is an Auto row of the Frames section itself and the table is its
+        // starred row, which is what keeps the table in a bounded parent.
+        var (part, harness) = Graded(card => new FramesPart { DataContext = card, IsCompact = compact }, width: compact ? 708 : 1700);
         using var scope = harness;
 
         var section = part.Named<Grid>("FramesSection");
-        var chrome = part.Named<StackPanel>("FramesChrome");
+        var chrome = part.Named<ContentControl>("FramesChrome");
         var region = part.Named<ContentControl>("FrameTableRegion");
 
-        // P24 R13: the compact form's filter line is the second Auto row.
-        Assert.Equal(3, section.RowDefinitions.Count);
+        Assert.Equal(2, section.RowDefinitions.Count);
         Assert.False(section.RowDefinitions[0].Height.IsStar);
-        Assert.False(section.RowDefinitions[1].Height.IsStar);
-        Assert.True(section.RowDefinitions[2].Height.IsStar);
+        Assert.True(section.RowDefinitions[1].Height.IsStar);
         Assert.Equal(0, Grid.GetRow(chrome));
-        Assert.Equal(1, Grid.GetRow(part.Named<ContentControl>("FilterLineHost")));
-        Assert.Equal(2, Grid.GetRow(region));
+        Assert.Equal(1, Grid.GetRow(region));
 
-        // The table is not a descendant of the chrome, which is the sentence the brief says to
-        // read twice: a StackPanel parent gives the table infinite height.
+        // The table is not a descendant of the chrome's host, which would give it infinite height.
         Assert.DoesNotContain(
             chrome.GetVisualDescendants(),
             descendant => ReferenceEquals(descendant, region));
 
-        // Both chrome lines really are above the table's top edge.
+        // The host holds the chrome line in the compact form alone, and ends above the table.
+        Assert.Equal(compact, chrome.GetVisualDescendants().Contains(part.Named<Control>("ChromeLine")));
+        Assert.Equal(compact, chrome.Bounds.Height > 0);
         var chromeBottom = chrome.TranslatePoint(new Point(0, chrome.Bounds.Height), section)!.Value.Y;
         var tableTop = region.TranslatePoint(new Point(0, 0), section)!.Value.Y;
         Assert.True(
@@ -238,28 +251,25 @@ public class FramesPartTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public void FramesPart_TheRigPillRow_IsOnTheToolbarLine_AboveTheLegendAndTheColumnHeader()
+    public void FramesPart_TheRigPillRow_IsOnTheToolbarLine_AboveTheColumnHeader()
     {
         var (part, harness) = RigHost(card => new FramesPart { DataContext = card }, [RigA, RigB]);
         using var scope = harness;
 
         var toolbar = part.Named<Grid>("FrameTableToolbar");
-        var legend = part.Named<WrapPanel>("GradingLegend");
         var pills = part.Named<ItemsControl>("RigPillRow");
         var header = part.Named<Control>("FrameTableHeader");
 
-        // Spec 12.4's order, on three lines: the tally, then the rig pills on the toolbar's line
-        // beside the title, then the legend, then the table (night pane round).
+        // The rig pills are on the toolbar's line, after the outlier pills and before Clear.
         Assert.Contains(toolbar.GetVisualDescendants(), descendant => ReferenceEquals(descendant, pills));
         Assert.True(pills.IsEffectivelyVisible);
 
-        var legendTop = legend.TranslatePoint(new Point(0, 0), part)!.Value.Y;
-        var legendBottom = legend.TranslatePoint(new Point(0, legend.Bounds.Height), part)!.Value.Y;
         var pillsBottom = pills.TranslatePoint(new Point(0, pills.Bounds.Height), part)!.Value.Y;
         var headerTop = header.TranslatePoint(new Point(0, 0), part)!.Value.Y;
-
-        Assert.True(pillsBottom <= legendTop + 0.5d, $"the pills end at {pillsBottom}, below the legend's {legendTop}");
-        Assert.True(legendBottom <= headerTop + 0.5d, $"the legend ends at {legendBottom}, below the column header's {headerTop}");
+        Assert.True(pillsBottom <= headerTop + 0.5d, $"the pills end at {pillsBottom}, below the column header's {headerTop}");
+        var left = pills.TranslatePoint(default, part)!.Value.X;
+        Assert.True(part.Named<Control>("OutlierPillRow").TranslatePoint(default, part)!.Value.X < left, "the rig pills are before the outlier pills");
+        Assert.True(left < part.Named<Control>("ClearFiltersButton").TranslatePoint(default, part)!.Value.X, "Clear is before the rig pills");
 
         // Two pills, both checked on open, and neither declares a ToggleButton style of its own.
         var buttons = pills.GetVisualDescendants().OfType<ToggleButton>().ToList();
@@ -394,64 +404,95 @@ public class FramesPartTests(ITestOutputHelper output)
     private static Visual? OpenFlyoutHost(HelpButton glyph)
         => glyph.Flyout is { IsOpen: true } flyout ? ((IPopupHostProvider)flyout).PopupHost as Visual : null;
 
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FramesPart_EveryChromeControl_IsShownEnabledAndAboveTheColumnHeader_InBothForms(bool compact)
+    /// <summary>A two-rig night's part in one of the three forms a width picks short of the
+    /// labelled one, or in that one: the compact two lines, then the one line with the outliers
+    /// button, with the pill row, and with the actions' labels.</summary>
+    private static (FramesPart Host, Cards.Harness Harness) FormHost(double width)
     {
-        // Red if either form drops, hides or disables a control the chrome held before, or draws one
-        // below the column header; the legend and the sentence are on the page in both forms since
-        // the night pane round moved them under the toolbar line.
-        var (part, harness) = RigHost(card => new FramesPart { DataContext = card, IsCompact = compact }, [RigA, RigB], width: compact ? 708 : 1600);
+        var (part, harness) = RigHost(card => new FramesPart { DataContext = card }, [RigA, RigB], width: width);
+        FramesColumn.Apply(part, width);
+        Dispatcher.UIThread.RunJobs();
+        return (part, harness);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(682d)]
+    [InlineData(1100d)]
+    [InlineData(1500d)]
+    [InlineData(1900d)]
+    public void FramesPart_EveryChromeControl_IsShownEnabledAndAboveTheColumnHeader_InEveryForm(double width)
+    {
+        // Red if a form drops, hides or disables a control the chrome holds, or draws one below
+        // the column header. The outlier pills are their row or their button, by the form.
+        var (part, harness) = FormHost(width);
         using var scope = harness;
         var table = harness.Card.FrameTable!;
         var headerTop = part.Named<Control>("FrameTableHeader").TranslatePoint(default, part)!.Value.Y;
 
         foreach (var name in new[]
         {
-            "FramesChrome", "GradingTally", "TallyGoodCount", "TallyWatchCount", "TallyRejectCount", "TallyMeanScore",
-            "TallyUngraded", "FramesHelp", "GradingLegend", "GradingAdvisory", "RigPillRow", "CompareToSession",
-            "CompareToRig", "ShownCount", "CopySelectedPathsButton", "RevealSelectedButton", "FrameColumnPicker",
-            "OutlierPillRow", "ClearFiltersButton",
+            "ChromeLine", "GradingTally", "TallyGoodCount", "TallyWatchCount", "TallyRejectCount", "TallyMeanScore",
+            "TallyUngraded", "FramesHelp", "RigPillRow", "CompareToSession", "CompareToRig",
+            "CopySelectedPathsButton", "RevealSelectedButton", "FrameColumnPicker",
+            width >= FramesColumn.PillsWidth ? "OutlierPillRow" : "OutlierMenuButton", "ClearFiltersButton",
         })
         {
             var control = part.Named<Control>(name);
-            // Clear filters is disabled by design while nothing is filtered (P24 R6).
-            Assert.True(control.IsEnabled || name == "ClearFiltersButton", $"{name} is disabled");
+            // Clear filters is disabled by design while nothing is filtered (P24 R6), as Copy
+            // paths and Reveal are while no row is selected.
+            Assert.True(control.IsEnabled || name is "ClearFiltersButton" or "CopySelectedPathsButton" or "RevealSelectedButton", $"{name} is disabled");
             var conditional = (name == "TallyMeanScore" && !table.HasMeanScore) || (name == "TallyUngraded" && !table.HasUngraded);
             if (conditional)
             {
                 continue;
             }
 
-            Assert.True(control.IsEffectivelyVisible && part.GetVisualDescendants().Contains(control), $"{name} is not shown, compact {compact}");
+            Assert.True(control.IsEffectivelyVisible && part.GetVisualDescendants().Contains(control), $"{name} is not shown at {width}");
+            Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0, $"{name} has no size at {width}");
             var bottom = control.TranslatePoint(new Point(0, control.Bounds.Height), part)!.Value.Y;
             Assert.True(bottom <= headerTop + 0.5, $"{name} ends at {bottom}, below the column header's top {headerTop}");
+            var right = control.TranslatePoint(new Point(control.Bounds.Width, 0), part)!.Value.X;
+            Assert.True(right <= part.Bounds.Width + 0.5, $"{name} ends at {right} in a part {part.Bounds.Width} wide");
         }
+
+        // The pills' other drawing is off the page, so a form never shows both.
+        Assert.False(part.Named<Control>(width >= FramesColumn.PillsWidth ? "OutlierMenuButton" : "OutlierPillRow").IsEffectivelyVisible);
     }
 
     [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FramesPart_TheLegend_IsUnderTheToolbarLineAndAboveTheColumnHeader_InBothForms(bool compact)
+    [InlineData(682d)]
+    [InlineData(1100d)]
+    [InlineData(1900d)]
+    public void FramesPart_TheLegendAndTheShownCount_AreOnTheFooterLineUnderTheRows_InEveryForm(double width)
     {
-        // Red if the legend is back on the tally line or behind the compact form's help glyph: the
-        // night pane round put it under the toolbar line, with the outlier pills, and above the
-        // column header, with the rows it explains.
-        var (part, harness) = RigHost(card => new FramesPart { DataContext = card, IsCompact = compact }, [RigA, RigB], width: compact ? 708 : 1600);
+        // Red if the legend or the advisory sentence is back above the column header, behind the
+        // help glyph or off the page, or the shown count leaves the footer's right edge.
+        var (part, harness) = FormHost(width);
         using var scope = harness;
+        var view = part.GetVisualDescendants().OfType<FrameTableView>().Single();
         var legend = part.Named<WrapPanel>("GradingLegend");
-        var toolbar = part.Named<Grid>("FrameTableToolbar");
-        var header = part.Named<Control>("FrameTableHeader");
+        var advisory = part.Named<TextBlock>("GradingAdvisory");
+        var count = part.Named<TextBlock>("ShownCount");
+        var footer = part.Named<Control>("FrameTableFooter");
+        var rows = part.Named<ListBox>("FrameRows");
 
-        Assert.True(legend.IsEffectivelyVisible, "the legend is hidden");
-        Assert.Contains(part.GetVisualDescendants().OfType<FrameTableView>().Single(), legend.GetVisualAncestors());
-        var toolbarBottom = toolbar.TranslatePoint(new Point(0, toolbar.Bounds.Height), part)!.Value.Y;
-        var legendTop = legend.TranslatePoint(default, part)!.Value.Y;
-        var legendBottom = legend.TranslatePoint(new Point(0, legend.Bounds.Height), part)!.Value.Y;
-        var headerTop = header.TranslatePoint(default, part)!.Value.Y;
-        Assert.True(legendTop >= toolbarBottom - 0.5, $"the legend starts at {legendTop}, above the toolbar's {toolbarBottom}, compact {compact}");
-        Assert.True(legendBottom <= headerTop + 0.5, $"the legend ends at {legendBottom}, below the column header's {headerTop}, compact {compact}");
+        Assert.Contains(view, legend.GetVisualAncestors());
+        var rowsBottom = rows.TranslatePoint(new Point(0, rows.Bounds.Height), part)!.Value.Y;
+        foreach (var control in new Control[] { legend, advisory, count })
+        {
+            Assert.True(control.IsEffectivelyVisible && control.Bounds.Width > 0, $"{control.Name} is not drawn at {width}");
+            Assert.Contains(footer, control.GetVisualAncestors());
+            var top = control.TranslatePoint(default, part)!.Value.Y;
+            var bottom = top + control.Bounds.Height;
+            Assert.True(top >= rowsBottom - 0.5, $"{control.Name} starts at {top}, above the rows' end {rowsBottom}");
+            Assert.True(bottom <= part.Bounds.Height + 0.5, $"{control.Name} ends at {bottom}, below the part's {part.Bounds.Height}");
+        }
+
+        Assert.Equal(harness.Card.FrameTable!.ShownCountText, count.Text);
+        var countRight = count.TranslatePoint(new Point(count.Bounds.Width, 0), part)!.Value.X;
+        Assert.Equal(part.Bounds.Width, countRight, 1d);
+        var legendRight = legend.TranslatePoint(new Point(legend.Bounds.Width, 0), part)!.Value.X;
+        Assert.True(legendRight <= count.TranslatePoint(default, part)!.Value.X + 0.5, "the legend is drawn over the shown count");
     }
 
     [AvaloniaTheory]
@@ -502,90 +543,277 @@ public class FramesPartTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>The top of the column header in the part, which is the height of the chrome
+    /// above it.</summary>
+    private static double ChromeAbove(FramesPart part)
+        => part.Named<Control>("FrameTableHeader").TranslatePoint(default, part)!.Value.Y;
+
+    // One line is a 26 px control and the toolbar's 4 px margin; the compact form's second is the
+    // same again.
+    private const double OneLine = 30d;
+
     [AvaloniaTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void FramesPart_Compact_AtTwoRigsAnd708_KeepsTheTallyOnOneLineWithShortNames_AndTheLegendOnThePage(bool shortNames)
+    [InlineData(FramesColumn.WideWidth)]
+    [InlineData(FramesColumn.PillsWidth)]
+    [InlineData(FramesColumn.LabelsWidth)]
+    [InlineData(2400d)]
+    public void FramesPart_FromEachWidthRule_ASingleRigNightWithEveryPill_KeepsTheChromeOnOneLine(double width)
     {
-        // Red if the compact form at 708 px with two short rig names and both outlier pills takes
-        // more than one line for the chrome or more than two for the filter line (P24 R13), the
-        // toolbar clips or overdraws anything, or the legend and the advisory sentence are off the
-        // page. Long names are measured and recorded, not pinned.
-        string[] rigs = shortNames ? ["Alpha / Cam", "Bravo / Cam"] : [RigA, RigB];
-        var (part, harness, _) = FramesPartFilterTests.TwoRigHost(rigs, compact: true, width: 708);
+        // Red if, at the least width of a one-line form, a single-rig night with all five outlier
+        // pills takes more than one line above the column header, or the line clips or overdraws
+        // an item: the three figures in FramesColumn are what this case measures.
+        var (part, harness, _) = FramesPartFilterTests.TwoRigHost(null, compact: false, width, fit: true, everyMetric: true);
         using var scope = harness;
-        var chrome = part.Named<Control>("FrameTableHeader").TranslatePoint(default, part)!.Value.Y;
+        var pills = width >= FramesColumn.PillsWidth;
+        output.WriteLine($"{width}: chrome {ChromeAbove(part)}, toolbar {part.Named<Control>("FrameTableToolbar").Bounds.Height}");
+
+        Assert.False(part.IsCompact);
+        Assert.Equal(pills ? 5 : 0, FramesPartFilterTests.Pills(part).Count(pill => pill.IsEffectivelyVisible));
+        Assert.Equal(!pills, part.Named<Control>("OutlierMenuButton").IsEffectivelyVisible);
+        Assert.Equal(0d, part.Named<Control>("FramesChrome").Bounds.Height);
+        Assert.True(ChromeAbove(part) <= OneLine + 0.5, $"the chrome above the column header is {ChromeAbove(part)} tall at {width}");
+        AssertTheToolbarClipsNothing(part, mostLines: 1);
+
+        // Compare to and help close the slot's right edge, against the actions.
+        var help = part.Named<Control>("FramesHelp");
+        var copy = part.Named<Control>("CopySelectedPathsButton");
+        var gap = copy.TranslatePoint(default, part)!.Value.X - help.TranslatePoint(new Point(help.Bounds.Width, 0), part)!.Value.X;
+        Assert.InRange(gap, 0d, 12d);
+        Assert.Equal(part.Bounds.Width, part.Named<Control>("FrameColumnPicker").TranslatePoint(new Point(part.Named<Control>("FrameColumnPicker").Bounds.Width, 0), part)!.Value.X, 1d);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(682d, false, false)]
+    [InlineData(682d, true, false)]
+    [InlineData(682d, true, true)]
+    [InlineData(FramesColumn.WideWidth - 1d, true, true)]
+    public void FramesPart_Compact_DownToTheFloor_KeepsTheChromeOnTwoLines(double width, bool twoRigs, bool longNames)
+    {
+        // Red if the compact form takes more than two lines above the column header at the right
+        // region's 682 px floor, with five outlier pills behind their button and two rigs of
+        // either name length, or either line clips or overdraws an item.
+        string[]? rigs = !twoRigs ? null : longNames ? [RigRowKit.RigA, RigRowKit.RigB] : [RigA, RigB];
+        var (part, harness, _) = FramesPartFilterTests.TwoRigHost(rigs, compact: false, width, fit: true, everyMetric: true);
+        using var scope = harness;
         var line = part.Named<Control>("FramesChrome").Bounds.Height;
         var toolbar = part.Named<Control>("FrameTableToolbar").Bounds.Height;
-        var filterLine = part.Named<Control>("FilterLineHost").Bounds.Height;
-        output.WriteLine($"compact, short names {shortNames}: chrome {chrome}, chrome line {line}, filter line {filterLine}, toolbar {toolbar} at {part.Bounds.Width} wide");
-        if (shortNames)
-        {
-            Assert.True(line <= 30d, $"the chrome line is {line} tall, more than one line");
-            Assert.True(FramesPartFilterTests.Pills(part).Count == 3 && part.Named<Control>("RigPillRow").IsEffectivelyVisible, "the fixture draws no pills");
-            // Two pill lines of 26 with the 4 px line spacing and the host's 4 px margin.
-            Assert.True(filterLine <= 60d, $"the filter line is {filterLine} tall, more than two lines");
-            // The headless font misses Compare to's one line by 2 px at this width, so it wraps in its slot.
-            NightPartsTestKit.AssertTheToolbarClipsNothing(part, mostLines: 3);
-        }
+        output.WriteLine($"{width}, two rigs {twoRigs}, long {longNames}: chrome {ChromeAbove(part)}, chrome line {line}, toolbar {toolbar}");
 
-        var glyph = part.Named<HelpButton>("FramesHelp");
-        Assert.True(glyph.IsEffectivelyVisible && glyph.IsEffectivelyEnabled, "the help glyph is hidden or disabled");
+        Assert.True(part.IsCompact);
+        Assert.True(line <= OneLine + 0.5, $"the chrome line is {line} tall, more than one line");
+        Assert.True(ChromeAbove(part) <= (2 * OneLine) + 0.5, $"the chrome above the column header is {ChromeAbove(part)} tall at {width}");
+        AssertTheToolbarClipsNothing(part, mostLines: 1);
+        Assert.Equal(twoRigs, part.Named<Control>("RigPillRow").IsEffectivelyVisible);
+        Assert.Equal(twoRigs ? 2 : 0, part.Named<Control>("RigPillRow").GetVisualDescendants().OfType<ToggleButton>().Count());
+
+        // The first line: the tally from the left edge, Compare to and help against the right,
+        // neither over the other and neither cut.
+        var tally = part.Named<Control>("GradingTally");
+        var session = part.Named<Control>("CompareToSession");
+        var help = part.Named<HelpButton>("FramesHelp");
+        var tallyRight = tally.TranslatePoint(new Point(tally.Bounds.Width, 0), part)!.Value.X;
+        Assert.True(tallyRight <= session.TranslatePoint(default, part)!.Value.X + 0.5, "the tally is drawn over Compare to");
+        Assert.True(help.IsEffectivelyVisible && help.IsEffectivelyEnabled, "the help glyph is hidden or disabled");
+        Assert.True(help.TranslatePoint(new Point(help.Bounds.Width, 0), part)!.Value.X <= part.Bounds.Width + 0.5, "the help glyph is cut by the part's edge");
+
+        // The footer keeps the legend and the sentence on the page.
         var advisory = part.Named<TextBlock>("GradingAdvisory");
         Assert.True(advisory.IsEffectivelyVisible && part.GetVisualDescendants().Contains(advisory), "the advisory sentence is off the page");
     }
 
     [AvaloniaFact]
-    public void FramesPart_FlippingCompactTwice_WithTheTableRebuiltInEachForm_LeavesEachControlInOneHost()
+    public void FramesPart_TheCompactForm_DropsCompareTosLabel_AndTheButtonsSayTheWholeChoice()
     {
-        // Red if a form change or a table rebuild leaves the rig pills, Compare to or the legend in
-        // the wrong host, in two hosts, or throws on adopting them. P24 R13: the pills are on the
-        // toolbar line in the wide form and on the filter line under the tally in the compact form.
+        // Red if the compact form keeps the label its first line has no room for, another form
+        // loses it, or a button's tip or accessible name stops naming what it compares to.
+        var (part, harness) = GradedPart();
+        using var scope = harness;
+        var label = part.Named<TextBlock>("CompareToLabel");
+        Assert.True(label.IsEffectivelyVisible, "the one line draws Compare to without its label");
+        Assert.Equal("Compare to", label.Text);
+
+        part.IsCompact = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(label.IsEffectivelyVisible, "the compact form keeps Compare to's label");
+        foreach (var (name, said) in new[] { ("CompareToSession", "Compare to this session"), ("CompareToRig", "Compare to this rig") })
+        {
+            var button = part.Named<ToggleButton>(name);
+            Assert.True(button.IsEffectivelyVisible, $"{name} is hidden in the compact form");
+            Assert.Equal(said, ToolTip.GetTip(button));
+            Assert.Equal(said, AutomationProperties.GetName(button));
+        }
+
+        part.IsCompact = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(label.IsEffectivelyVisible, "the label does not come back with the one line");
+    }
+
+    [AvaloniaFact]
+    public void FramesPart_TheActions_AreGlyphsWithTheirLabelsAsTips_UntilTheFormHasRoomForLabels()
+    {
+        // Red if a form short of the labelled one draws an action's label, a glyph button loses
+        // its label as its tip and its content (which is its accessible name), the tip does not
+        // follow the selection count, or the labelled form keeps a glyph or a tip.
+        var (part, harness) = GradedPart();
+        using var scope = harness;
+        var table = harness.Card.FrameTable!;
+        (string Name, string Label)[] actions = [("CopySelectedPathsButton", "Copy paths (0)"), ("RevealSelectedButton", "Reveal"), ("FrameColumnPicker", "Columns")];
+
+        void AssertLabelled()
+        {
+            foreach (var (name, label) in actions)
+            {
+                var button = part.Named<Button>(name);
+                Assert.Equal(label, button.Content);
+                Assert.Null(ToolTip.GetTip(button));
+                Assert.Empty(button.GetVisualDescendants().OfType<Shapes.Path>());
+                Assert.Contains(button.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == label && block.IsEffectivelyVisible);
+            }
+        }
+
+        AssertLabelled();
+        var labelled = part.Named<Button>("CopySelectedPathsButton").Bounds.Width;
+
+        foreach (var compact in new[] { false, true })
+        {
+            part.IsCompact = compact;
+            part.HasActionLabels = false;
+            Dispatcher.UIThread.RunJobs();
+            foreach (var (name, label) in actions)
+            {
+                var button = part.Named<Button>(name);
+                Assert.Equal(label, button.Content);
+                Assert.Equal(label, ToolTip.GetTip(button));
+                Assert.Single(button.GetVisualDescendants().OfType<Shapes.Path>(), glyph => glyph.IsEffectivelyVisible && glyph.Data is not null);
+                Assert.Empty(button.GetVisualDescendants().OfType<TextBlock>());
+                Assert.True(button.Bounds.Width < labelled && button.Bounds.Width >= 24d, $"{name} is {button.Bounds.Width} wide as a glyph");
+            }
+        }
+
+        // The tip is the live label: it counts the selection as the label does.
+        table.SelectFrameAt(0);
+        Dispatcher.UIThread.RunJobs();
+        var copy = part.Named<Button>("CopySelectedPathsButton");
+        Assert.Equal("Copy paths (1)", copy.Content);
+        Assert.Equal("Copy paths (1)", ToolTip.GetTip(copy));
+        Assert.True(copy.IsEffectivelyEnabled, "Copy paths is disabled with a row selected");
+        table.ClearFilterOrSelectionCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+
+        part.IsCompact = false;
+        part.HasActionLabels = true;
+        Dispatcher.UIThread.RunJobs();
+        AssertLabelled();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(400d, true, false, false)]
+    [InlineData(FramesColumn.WideWidth - 1d, true, false, false)]
+    [InlineData(FramesColumn.WideWidth, false, false, false)]
+    [InlineData(FramesColumn.PillsWidth - 1d, false, false, false)]
+    [InlineData(FramesColumn.PillsWidth, false, true, false)]
+    [InlineData(FramesColumn.LabelsWidth - 1d, false, true, false)]
+    [InlineData(FramesColumn.LabelsWidth, false, true, true)]
+    [InlineData(4000d, false, true, true)]
+    public void FramesColumn_PicksTheFormFromTheWidth(double width, bool compact, bool pillRow, bool labels)
+    {
+        // Red if a width rule moves, or a wider region shows less than a narrower one.
+        Assert.True(FramesColumn.WideWidth < FramesColumn.PillsWidth && FramesColumn.PillsWidth < FramesColumn.LabelsWidth);
+        var part = new FramesPart();
+        FramesColumn.Apply(part, width);
+
+        Assert.Equal(compact, part.IsCompact);
+        Assert.Equal(pillRow, part.HasPillRow);
+        Assert.Equal(labels, part.HasActionLabels);
+        Assert.Equal(!labels, part.HasCompactActions);
+    }
+
+    [AvaloniaFact]
+    public void FramesPart_ChangingFormTwice_WithTheTableRebuiltInEachForm_LeavesEachControlInOneHost()
+    {
+        // Red if a form change or a table rebuild leaves the chrome line, the Filter segment or
+        // the legend in the wrong host, in two hosts, or throws on adopting them. The whole chrome
+        // line is on the toolbar's line in the one-line forms; in the compact form it is above the
+        // table and the Filter segment alone is on the toolbar's line.
         var (part, harness) = RigHost(card => new FramesPart { DataContext = card }, [RigA, RigB]);
         using var scope = harness;
         var frames = harness.Card.Detail!.Frames;
-        var chrome = part.Named<StackPanel>("FramesChrome");
+        var chrome = part.Named<ContentControl>("FramesChrome");
+        var line = part.Named<Control>("ChromeLine");
+        var segment = part.Named<Control>("FilterSegment");
         var pills = part.Named<ItemsControl>("RigPillRow");
         var compare = part.Named<Control>("CompareToSegment");
+        var tally = part.Named<Control>("GradingTally");
 
-        foreach (var compact in new[] { true, false, true, false })
+        foreach (var width in new[] { 700d, 1900d, 700d, 1200d, 1900d, 700d })
         {
-            part.IsCompact = compact;
+            FramesColumn.Apply(part, width);
             Dispatcher.UIThread.RunJobs();
             harness.FrameTableResult = Table(frames, harness.TargetPage);
             harness.Card.Invalidate();
             harness.Settle();
             Dispatcher.UIThread.RunJobs();
 
+            var compact = part.IsCompact;
             var toolbar = part.Named<Grid>("FrameTableToolbar");
             bool In(Control host, Control control) => control.GetVisualAncestors().Contains(host);
-            var filterLine = part.Named<ContentControl>("FilterLineHost");
-            Assert.True(compact ? In(filterLine, pills) && !In(toolbar, pills) : In(toolbar, pills) && !In(filterLine, pills) && !In(chrome, pills),
-                $"the rig pills are in the wrong host, compact {compact}");
-            Assert.True(compact ? In(toolbar, compare) && !In(chrome, compare) : In(chrome, compare) && !In(toolbar, compare),
-                $"Compare to is in the wrong host, compact {compact}");
-            // The legend is the rebuilt table's own, under its toolbar, in both forms.
+            Assert.True(In(toolbar, segment) && !In(chrome, segment), $"the Filter segment is in the wrong host at {width}");
+            Assert.True(compact ? In(chrome, line) && !In(toolbar, line) : In(toolbar, line) && !In(chrome, line), $"the chrome line is in the wrong host at {width}");
+            Assert.Equal(!compact, In(line, segment));
+            Assert.True(In(line, compare) && In(line, tally), $"Compare to or the tally left the chrome line at {width}");
+            Assert.Single(part.GetVisualDescendants(), visual => ReferenceEquals(visual, segment));
+            Assert.Single(part.GetVisualDescendants(), visual => ReferenceEquals(visual, line));
+
+            // The legend is the rebuilt table's own, in its footer, in every form.
             var legend = part.Named<Control>("GradingLegend");
-            Assert.True(In(toolbar.FindAncestorOfType<FrameTableView>()!, legend) && !In(chrome, legend), $"the legend is in the wrong host, compact {compact}");
-            Assert.True(pills.IsEffectivelyVisible, $"the rig pills are hidden, compact {compact}");
+            Assert.True(In(toolbar.FindAncestorOfType<FrameTableView>()!, legend) && !In(chrome, legend) && !In(toolbar, legend), $"the legend is in the wrong host at {width}");
+            Assert.True(pills.IsEffectivelyVisible, $"the rig pills are hidden at {width}");
             Assert.Equal(2, pills.GetVisualDescendants().OfType<ToggleButton>().Count());
-            Assert.True(compare.IsEffectivelyVisible, $"Compare to is hidden, compact {compact}");
+            Assert.True(compare.IsEffectivelyVisible && tally.IsEffectivelyVisible, $"Compare to or the tally is hidden at {width}");
         }
     }
 
     [AvaloniaFact]
-    public void FramesPart_OneRigWithNoWrap_TheChromeAboveTheColumnHeaderIsAtMostOneHundredPx()
+    public void FramesPart_ANightNotYetLoaded_KeepsCompareToAndHelpAboveTheTable_AndTheTableTakesTheLine()
     {
-        // Red if the chrome above the column header takes more than three lines' height (the
-        // tally line, the toolbar line and the legend line) on a single-rig night wide enough
-        // that no line wraps.
-        var (part, harness) = GradedPart();
-        using var scope = harness;
-        Assert.True(part.Named<Control>("GradingTally").IsEffectivelyVisible, "the fixture draws no tally");
-        Assert.False(part.Named<Control>("RigPillRow").IsEffectivelyVisible, "the fixture has more than one rig");
-        var chrome = part.Named<Control>("FrameTableHeader").TranslatePoint(default, part)!.Value.Y;
-        output.WriteLine($"chrome above the column header {chrome} at {part.Bounds.Width} wide");
-        Assert.True(chrome <= 100d, $"the chrome above the column header is {chrome} tall");
+        // Red if a night with no table yet draws no chrome at all in the one-line form (the line
+        // is the table's toolbar's), or the table that arrives leaves the chrome on a line of its
+        // own or draws without it.
+        var date = Page.LastSession;
+        var frames = Frames(12, date);
+        using var harness = Cards.Create(detail: Cards.PopulatedDetail(sessionDate: date) with { Frames = frames });
+        harness.FrameTableResult = Table(frames, harness.TargetPage);
+        var part = new FramesPart { DataContext = harness.Card };
+        Show(part, 1900);
+        Dispatcher.UIThread.RunJobs();
+        var line = part.Named<Control>("ChromeLine");
+        var chrome = part.Named<Control>("FramesChrome");
+
+        Assert.Null(harness.Card.FrameTable);
+        Assert.Contains(chrome, line.GetVisualAncestors());
+        Assert.True(part.Named<Control>("CompareToSession").IsEffectivelyVisible && part.Named<Control>("FramesHelp").IsEffectivelyVisible);
+        Assert.False(part.Named<Control>("GradingTally").IsEffectivelyVisible, "the tally is drawn with no table to count");
+
+        harness.Card.IsExpanded = true;
+        harness.Settle();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.NotNull(harness.Card.FrameTable);
+        Assert.True(line.IsEffectivelyVisible && part.GetVisualDescendants().Contains(line), "the table that arrived draws without the chrome line");
+        Assert.Contains(part.Named<Control>("FrameTableToolbar"), line.GetVisualAncestors());
+        Assert.DoesNotContain(chrome, line.GetVisualAncestors());
+        Assert.Equal(0d, chrome.Bounds.Height);
+        Assert.True(part.Named<Control>("CompareToSession").IsEffectivelyVisible && part.Named<Control>("FramesHelp").IsEffectivelyVisible);
+        Assert.True(part.Named<Control>("GradingTally").IsEffectivelyVisible, "the tally is hidden over a graded table");
+
+        // And back: the table let go, the line returns above where it was.
+        harness.Card.IsExpanded = false;
+        harness.Card.Invalidate();
+        Dispatcher.UIThread.RunJobs();
+        if (harness.Card.FrameTable is null)
+        {
+            Assert.Contains(chrome, line.GetVisualAncestors());
+        }
     }
 
     private static double WidestRow(Control pane)

@@ -46,7 +46,7 @@
        guessing a number. Do not re-add a MaxHeight here: the bound belongs to whatever hosts the
        table, and FrameTableView_HasNoFixedViewportHeight is what fails if it comes back.
 
-       The toolbar sits above that ScrollViewer rather than inside it, so the shown count and the
+       The toolbar sits above that ScrollViewer rather than inside it, so the slot and the
        three buttons stay put while the columns pan. The column picker moved into it for the same
        reason: at the end of the header row it sat at the far right of a 2600 px band. -->
   <UserControl.Resources>
@@ -323,38 +323,39 @@
     <KeyBinding Gesture="Escape" Command="{Binding ClearFilterOrSelectionCommand}" />
   </UserControl.KeyBindings>
 
-  <Grid RowDefinitions="Auto,Auto,*">
-    <!-- The toolbar: the section label, the comp's count line, and the three actions. Outside the
-         horizontal ScrollViewer on purpose, so it does not pan away with the columns. -->
+  <Grid RowDefinitions="Auto,*,Auto">
+    <!-- The toolbar, the one line above the column header: what the host hands the slot, then the
+         three actions. Outside the horizontal ScrollViewer on purpose, so it does not pan away
+         with the columns. The slot's content goes to a second line when the first cannot hold
+         it, and the actions keep the first. -->
     <Grid Grid.Row="0"
           x:Name="FrameTableToolbar"
           ColumnDefinitions="*,Auto,Auto,Auto"
-          ColumnSpacing="12"
-          MinHeight="30"
-          Margin="0,0,0,6">
-      <!-- The slot's content goes to a second line when the first cannot hold it. -->
-      <WrapPanel Grid.Column="0"
-                 Orientation="Horizontal"
-                 ItemSpacing="12"
-                 VerticalAlignment="Center">
-        <TextBlock Classes="section"
-                   VerticalAlignment="Center"
-                   Text="Frames" />
-        <TextBlock x:Name="ShownCount"
-                   Classes="t-caption num"
-                   VerticalAlignment="Center"
-                   Text="{Binding ShownCountText}" />
-        <ContentControl x:Name="ToolbarSlot"
-                        VerticalAlignment="Center" />
-      </WrapPanel>
+          ColumnSpacing="4"
+          MinHeight="26"
+          Margin="0,0,0,4">
+      <Grid.Resources>
+        <!-- The actions' glyphs on the shared 16 px grid, which the code-behind draws in place of
+             their labels while HasCompactActions is set. -->
+        <StreamGeometry x:Key="IconCopyPaths">M5.5,5.5 h8 v8 h-8 z M10.5,5.5 v-3 h-8 v8 h3</StreamGeometry>
+        <StreamGeometry x:Key="IconReveal">M1.5,3.5 h4.5 l1.5,2 h7 v8 h-13 z</StreamGeometry>
+        <StreamGeometry x:Key="IconColumns">M2,3 h12 v10 h-12 z M6,3 v10 M10,3 v10</StreamGeometry>
+      </Grid.Resources>
+      <ContentControl Grid.Column="0"
+                      x:Name="ToolbarSlot"
+                      HorizontalContentAlignment="Stretch"
+                      Margin="0,0,4,0"
+                      VerticalAlignment="Top" />
       <Button Grid.Column="1"
               x:Name="CopySelectedPathsButton"
               Classes="sm"
+              VerticalAlignment="Top"
               Content="{Binding CopySelectedPathsText}"
               Command="{Binding CopySelectedPathsCommand}" />
       <Button Grid.Column="2"
               x:Name="RevealSelectedButton"
               Classes="sm"
+              VerticalAlignment="Top"
               Content="Reveal"
               Command="{Binding RevealSelectedCommand}" />
 
@@ -362,7 +363,7 @@
            itself, so the persisted list and the checkboxes cannot disagree. A column whose
            metric group is off is disabled rather than absent: turning it on would change
            nothing visible, and the hint says where the group goes back on. -->
-      <Button Grid.Column="3" x:Name="FrameColumnPicker" Classes="sm" Content="Columns">
+      <Button Grid.Column="3" x:Name="FrameColumnPicker" Classes="sm" VerticalAlignment="Top" Content="Columns">
         <Button.Flyout>
           <Flyout>
             <StackPanel MaxHeight="520">
@@ -390,26 +391,37 @@
       </Button>
     </Grid>
 
-    <!-- Spec 12.4's legend, under the toolbar line and above the column header, with the rows it
-         explains: one dot per grading band in the band's own ink, the same three tokens the cells
-         use, so the green, amber and red figures read as a scale rather than as noise (ui-polish
-         Task 6 adds "good"; P24 R23 had the two marked bands only). The sentence is not optional
-         chrome: this application writes no user file (spec 2.1) and a page that colours frames red
-         owes the reader that statement where the colour is. -->
-    <WrapPanel Grid.Row="1" x:Name="GradingLegend" Orientation="Horizontal" Margin="0,0,0,6">
-      <Ellipse Width="8" Height="8" Fill="{DynamicResource ColorSuccess}" VerticalAlignment="Center" Margin="0,0,4,0" />
-      <TextBlock Classes="t-label muted" Text="good" VerticalAlignment="Center" Margin="0,0,12,0" />
-      <Ellipse Width="8" Height="8" Fill="{DynamicResource ColorWarning}" VerticalAlignment="Center" Margin="0,0,4,0" />
-      <TextBlock Classes="t-label muted" Text="watch" VerticalAlignment="Center" Margin="0,0,12,0" />
-      <Ellipse Width="8" Height="8" Fill="{DynamicResource ColorError}" VerticalAlignment="Center" Margin="0,0,4,0" />
-      <TextBlock Classes="t-label muted" Text="reject" VerticalAlignment="Center" Margin="0,0,12,0" />
-      <TextBlock Classes="t-label muted"
-                 x:Name="GradingAdvisory"
-                 Text="Grading is advisory. No frame is deleted or hidden."
-                 VerticalAlignment="Center" />
-    </WrapPanel>
+    <!-- The footer, one quiet line under the rows. Spec 12.4's legend: one dot per grading band
+         in the band's own ink, the same three tokens the cells use, so the green, amber and red
+         figures read as a scale rather than as noise (ui-polish Task 6 adds "good"; P24 R23 had
+         the two marked bands only). The sentence is not optional chrome: this application writes
+         no user file (spec 2.1) and a page that colours frames red owes the reader that statement
+         where the colour is. The comp's count line closes the footer at its right edge. -->
+    <Grid Grid.Row="2"
+          x:Name="FrameTableFooter"
+          ColumnDefinitions="*,Auto"
+          ColumnSpacing="12"
+          Margin="0,4,0,0">
+      <WrapPanel Grid.Column="0" x:Name="GradingLegend" Orientation="Horizontal" VerticalAlignment="Center">
+        <Ellipse Width="8" Height="8" Fill="{DynamicResource ColorSuccess}" VerticalAlignment="Center" Margin="0,0,4,0" />
+        <TextBlock Classes="t-label muted" Text="good" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <Ellipse Width="8" Height="8" Fill="{DynamicResource ColorWarning}" VerticalAlignment="Center" Margin="0,0,4,0" />
+        <TextBlock Classes="t-label muted" Text="watch" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <Ellipse Width="8" Height="8" Fill="{DynamicResource ColorError}" VerticalAlignment="Center" Margin="0,0,4,0" />
+        <TextBlock Classes="t-label muted" Text="reject" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <TextBlock Classes="t-label muted"
+                   x:Name="GradingAdvisory"
+                   Text="Grading is advisory. No frame is deleted or hidden."
+                   VerticalAlignment="Center" />
+      </WrapPanel>
+      <TextBlock Grid.Column="1"
+                 x:Name="ShownCount"
+                 Classes="t-caption num"
+                 VerticalAlignment="Center"
+                 Text="{Binding ShownCountText}" />
+    </Grid>
 
-    <Grid Grid.Row="2" RowDefinitions="Auto,*">
+    <Grid Grid.Row="1" RowDefinitions="Auto,*">
       <!-- Spec.md item 7's one rule, under the header row, in the brush TableRow draws its header
            edge with; the rows themselves carry no rule. -->
       <Border Grid.Row="0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ColorBorderEmphasis}">
