@@ -43,6 +43,11 @@ public sealed record TargetPageSettings
     /// <summary>Good mode only: whether frames the grading left ungraded join the list.</summary>
     [JsonPropertyName("frame_list_include_unmeasured")] public bool FrameListIncludeUnmeasured { get; init; } = true;
 
+    /// <summary>The axes that feed a frame's row score by default, a comma-separated list of
+    /// <c>stars</c>, <c>hfr</c> and <c>eccentricity</c>. A night can carry its own selection; this
+    /// is what a night without one grades by. A value naming no axis reads as all three.</summary>
+    [JsonPropertyName("grade_axes")] public string GradeAxes { get; init; } = "stars,hfr,eccentricity";
+
     /// <summary>Per layout state, keyed by the layout registry's key.</summary>
     [JsonPropertyName("layouts")] public Dictionary<string, TargetLayoutState> Layouts { get; init; } = new();
 
@@ -57,6 +62,7 @@ public sealed record TargetPageSettings
             && FrameListFormat == other.FrameListFormat
             && FrameListMode == other.FrameListMode
             && FrameListIncludeUnmeasured == other.FrameListIncludeUnmeasured
+            && GradeAxes == other.GradeAxes
             && Layouts.Count == other.Layouts.Count
             && Layouts.All(entry => other.Layouts.TryGetValue(entry.Key, out var theirs) && Equals(entry.Value, theirs))
             && Equals(ExtensionData, other.ExtensionData);
@@ -68,6 +74,7 @@ public sealed record TargetPageSettings
         hash.Add(FrameListFormat);
         hash.Add(FrameListMode);
         hash.Add(FrameListIncludeUnmeasured);
+        hash.Add(GradeAxes);
         hash.Add(Layouts.Count);
         return hash.ToHashCode();
     }
