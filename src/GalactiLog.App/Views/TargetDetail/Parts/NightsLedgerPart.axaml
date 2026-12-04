@@ -11,36 +11,38 @@
     <t:TableColumns x:Key="NightsCols" Id="Nights">
       <t:TableColumn Key="check" Kind="Check" />
       <t:TableColumn Key="date" />
+      <t:TableColumn Key="grade" />
+      <t:TableColumn Key="frames" Kind="Number" />
       <t:TableColumn Key="custom" Kind="Strip" />
       <t:TableColumn Key="spare" Width="*" />
     </t:TableColumns>
+    <!-- Sorted downwards: an arrow beside three shortening lines. -->
+    <StreamGeometry x:Key="IconSortDown">M4.5 3 V13 M2 10.5 L4.5 13 L7 10.5 M9.5 4.5 H14 M9.5 8 H12.5 M9.5 11.5 H11</StreamGeometry>
   </UserControl.Resources>
 
   <UserControl.Styles>
-    <!-- A collapsed list keeps the box and the date only (sidebar ruling R1). The chrome stacks at
-         the stop and at any width narrower than its title line, since it reflows to the column. -->
-    <Style Selector="parts|NightsLedgerPart:stacked :is(Control).ledger-title">
+    <!-- Collapsed, the part is a rail: the chevron over one button per night. Everything that
+         belongs to the open list alone carries ledger-open and hides. -->
+    <Style Selector="parts|NightsLedgerPart:collapsed :is(Control).ledger-open">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- The head over the date column reads "Night" open and "All" collapsed: collapsed, the only
-         thing left beside it is the select-all box, and "Night" hanging off a box names nothing.
-         Both words come from here because a local Text would beat the collapsed setter. -->
-    <Style Selector="parts|NightsLedgerPart TextBlock#LedgerNightHead">
-      <Setter Property="Text" Value="Night" />
+    <Style Selector="parts|NightsLedgerPart ItemsControl#RailNights">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="parts|NightsLedgerPart:collapsed TextBlock#LedgerNightHead">
-      <Setter Property="Text" Value="All" />
+    <Style Selector="parts|NightsLedgerPart:collapsed ItemsControl#RailNights">
+      <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="parts|NightsLedgerPart:stacked StackPanel#LedgerTitle">
-      <Setter Property="Grid.Row" Value="1" />
-      <Setter Property="Grid.ColumnSpan" Value="2" />
-      <Setter Property="Margin" Value="0,4,0,0" />
-    </Style>
-    <!-- The actions' column and orientation are styled rather than set locally, so the stacked
-         form's setters below can take them over. -->
+    <!-- The actions' place is styled rather than set locally, so the rail's setters below can take
+         it over: there the chevron is the header's only item and sits over the night buttons. -->
     <Style Selector="parts|NightsLedgerPart StackPanel#LedgerActions">
       <Setter Property="Grid.Column" Value="1" />
-      <Setter Property="Orientation" Value="Horizontal" />
+      <Setter Property="Margin" Value="8,0,0,0" />
+    </Style>
+    <Style Selector="parts|NightsLedgerPart:collapsed StackPanel#LedgerActions">
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
     <!-- The open night's row takes the accent at 15 percent (ui-polish Task 6), the web's selected
          row, rather than the spine's elevated field: the list is a navigator and its one lit row is
@@ -49,79 +51,142 @@
     <Style Selector="ListBox#NightsLedger ListBoxItem:selected /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource ColorAccentFill15}" />
     </Style>
-    <Style Selector="parts|NightsLedgerPart:stacked StackPanel#LedgerActions">
-      <Setter Property="Grid.Column" Value="0" />
-      <Setter Property="Grid.ColumnSpan" Value="2" />
-      <Setter Property="HorizontalAlignment" Value="Left" />
-      <Setter Property="Orientation" Value="Vertical" />
+    <!-- A night's grading tally as a bar, in the three band inks the frames tally uses. -->
+    <Style Selector="controls|GradeBar">
+      <Setter Property="GoodBrush" Value="{DynamicResource ColorSuccess}" />
+      <Setter Property="WatchBrush" Value="{DynamicResource ColorWarning}" />
+      <Setter Property="RejectBrush" Value="{DynamicResource ColorError}" />
+      <Setter Property="TrackBrush" Value="{DynamicResource ColorBorderDefault}" />
     </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto">
-    <!-- Stacked (sidebar ruling R1): the title and its glyph hide, the chevron, Export and the
-         sort note stack one per line, so no line is wider than a date row. -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,0,0,6">
-      <StackPanel x:Name="LedgerTitle" Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-        <TextBlock x:Name="LedgerTitleText" Classes="t-label section ledger-title" Text="Nights" VerticalAlignment="Center" />
-        <controls:HelpButton Classes="ledger-title" Topic="target.nights" />
-        <TextBlock x:Name="LedgerSortNote" Classes="t-caption" Text="newest first" VerticalAlignment="Center" />
+    <!-- One line: the title, the night count and help, then the sort mark, Export and the chevron.
+         The open list is never narrower than this line (ruling R8), so the line never wraps. -->
+    <Grid x:Name="LedgerHeader" Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+      <StackPanel x:Name="LedgerTitle"
+                  Classes="ledger-open"
+                  Grid.Column="0"
+                  Orientation="Horizontal"
+                  Spacing="6"
+                  VerticalAlignment="Center">
+        <TextBlock x:Name="LedgerTitleText" Classes="t-label section" Text="Nights" VerticalAlignment="Center" />
+        <TextBlock x:Name="LedgerNightCount"
+                   Classes="t-caption mono"
+                   Text="{Binding Sessions.Count}"
+                   VerticalAlignment="Center"
+                   ToolTip.Tip="Nights this target was imaged" />
+        <controls:HelpButton Topic="target.nights" />
       </StackPanel>
-      <StackPanel x:Name="LedgerActions" Spacing="6" VerticalAlignment="Center">
-      <Button x:Name="CollapseChevron"
-              Classes="quiet sm"
-              ToolTip.Tip="Collapse or expand the nights sidebar">
-        <Panel>
-          <Path Data="{StaticResource IconChevronLeft}"
-                Stroke="{DynamicResource ColorTextTertiary}"
-                StrokeThickness="1.6"
-                StrokeLineCap="Round"
-                StrokeJoin="Round"
+      <StackPanel x:Name="LedgerActions" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <!-- The list has one order, newest first, so this is a mark and not a button. -->
+        <Border x:Name="LedgerSortNote"
+                Classes="ledger-open"
+                Background="Transparent"
+                Width="20"
+                Height="24"
+                ToolTip.Tip="Sorted newest first"
+                AutomationProperties.Name="Sorted newest first">
+          <Path Classes="icon-glyph"
+                Data="{StaticResource IconSortDown}"
                 Width="16"
                 Height="16"
-                IsVisible="{Binding !#Root.IsCollapsed}" />
-          <Path Data="{StaticResource IconChevronRight}"
-                Stroke="{DynamicResource ColorTextTertiary}"
-                StrokeThickness="1.6"
-                StrokeLineCap="Round"
-                StrokeJoin="Round"
-                Width="16"
-                Height="16"
-                IsVisible="{Binding #Root.IsCollapsed}" />
-        </Panel>
-      </Button>
-      <!-- Spec 12.4's Export flyout, moved from the identity line by polish wave 9 ruling 1. Declared
-           on the button, never in a Setter, because a Setter's value is one shared instance. Spec
-           12.13 disables the entries via CanExecute; each header is bound to append the count. -->
-      <Button x:Name="ExportButton"
-              Classes="accent"
-              Content="{Binding ExportLabel}"
-              VerticalAlignment="Center"
-              Margin="0,0,6,0">
-        <Button.Flyout>
-          <MenuFlyout>
-            <MenuItem x:Name="CopyFrameListMenuItem"
-                      Header="{Binding CopyFrameListLabel}"
-                      Command="{Binding CopyFrameListCommand}"
-                      ToolTip.Tip="{Binding NoNightCheckedHint}" />
-            <MenuItem x:Name="ExportForStackingMenuItem"
-                      Header="{Binding ExportForStackingLabel}"
-                      Command="{Binding ExportForStackingCommand}"
-                      ToolTip.Tip="{Binding NoNightCheckedHint}" />
-            <!-- Spec 12.16, from Phase 21: the Export flyout's third entry, on the same
-                 rule as the two above it. -->
-            <MenuItem x:Name="AstroBinCsvMenuItem"
-                      Header="{Binding AstroBinCsvLabel}"
-                      Command="{Binding AstroBinCsvCommand}"
-                      ToolTip.Tip="{Binding NoNightCheckedHint}" />
-          </MenuFlyout>
-        </Button.Flyout>
-      </Button>
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center" />
+        </Border>
+        <!-- Spec 12.4's Export flyout, moved from the identity line by polish wave 9 ruling 1. Declared
+             on the button, never in a Setter, because a Setter's value is one shared instance. Spec
+             12.13 disables the entries via CanExecute; each header is bound to append the count. -->
+        <Button x:Name="ExportButton"
+                Classes="sm ledger-open"
+                Content="{Binding ExportLabel}"
+                VerticalAlignment="Center">
+          <Button.Flyout>
+            <MenuFlyout>
+              <MenuItem x:Name="CopyFrameListMenuItem"
+                        Header="{Binding CopyFrameListLabel}"
+                        Command="{Binding CopyFrameListCommand}"
+                        ToolTip.Tip="{Binding NoNightCheckedHint}" />
+              <MenuItem x:Name="ExportForStackingMenuItem"
+                        Header="{Binding ExportForStackingLabel}"
+                        Command="{Binding ExportForStackingCommand}"
+                        ToolTip.Tip="{Binding NoNightCheckedHint}" />
+              <!-- Spec 12.16, from Phase 21: the Export flyout's third entry, on the same
+                   rule as the two above it. -->
+              <MenuItem x:Name="AstroBinCsvMenuItem"
+                        Header="{Binding AstroBinCsvLabel}"
+                        Command="{Binding AstroBinCsvCommand}"
+                        ToolTip.Tip="{Binding NoNightCheckedHint}" />
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
+        <Button x:Name="CollapseChevron"
+                Classes="quiet sm"
+                Width="24"
+                Height="24"
+                MinHeight="0"
+                Padding="0"
+                ToolTip.Tip="Collapse or expand the nights sidebar"
+                AutomationProperties.Name="Collapse or expand the nights sidebar">
+          <Panel>
+            <Path Data="{StaticResource IconChevronLeft}"
+                  Stroke="{DynamicResource ColorTextTertiary}"
+                  StrokeThickness="1.6"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  Width="16"
+                  Height="16"
+                  IsVisible="{Binding !#Root.IsCollapsed}" />
+            <Path Data="{StaticResource IconChevronRight}"
+                  Stroke="{DynamicResource ColorTextTertiary}"
+                  StrokeThickness="1.6"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  Width="16"
+                  Height="16"
+                  IsVisible="{Binding #Root.IsCollapsed}" />
+          </Panel>
+        </Button>
       </StackPanel>
     </Grid>
 
+    <!-- The rail: one button per night, newest first like the list, reading the day of the month
+         with the whole date in its tip. A press opens the night, as a plain press on its row does.
+         The buttons are the theme's pills, the open night the selected one, so the rail declares
+         no button style of its own; the pill's chip padding and trailing margin are cleared
+         because the rail is one fixed-width column of them. -->
+    <ItemsControl x:Name="RailNights"
+                  Grid.Row="1"
+                  Width="{x:Static parts:NightsLedgerPart.RailWidth}"
+                  HorizontalAlignment="Left"
+                  ItemsSource="{Binding Sessions}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="4" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="detail:SessionCardViewModel">
+          <Button Classes="pill"
+                  Classes.selected="{Binding IsExpanded}"
+                  Padding="0"
+                  Margin="0"
+                  MinHeight="0"
+                  Height="24"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  FontFamily="{StaticResource FontMono}"
+                  Content="{Binding SessionDate, StringFormat='{}{0:dd}'}"
+                  Click="OnRailNightClick"
+                  ToolTip.Tip="{Binding SessionDateText}"
+                  AutomationProperties.Name="{Binding SessionDateText, StringFormat='Night of {0}'}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
     <!-- The table keeps its own width and the sidebar column shows its left part, so the night
          pane covers the list rather than reflowing it (spec.md, Nights list). -->
-    <controls:SlideOverViewport x:Name="LedgerViewport" Grid.Row="1">
+    <controls:SlideOverViewport x:Name="LedgerViewport" Classes="ledger-open" Grid.Row="1">
       <StackPanel Grid.IsSharedSizeScope="True">
         <t:TableRow x:Name="LedgerHeaderRow" Kind="Header" Columns="{StaticResource NightsCols}">
           <!-- Spec 12.4: a tri-state box that selects all nights when it is clear and clears
@@ -134,7 +199,7 @@
                     IsChecked="{Binding AreAllNightsSelected, Mode=OneWay}"
                     Command="{Binding ToggleAllNightsCommand}"
                     ToolTip.Tip="Select every night, or clear the selection" />
-          <TextBlock x:Name="LedgerNightHead" t:TableRow.Col="date" />
+          <TextBlock x:Name="LedgerNightHead" t:TableRow.Col="date" Text="Night" />
           <ItemsControl x:Name="LedgerCustomHead"
                         t:TableRow.Col="custom"
                         ItemsSource="{Binding LedgerCustomHeadings}"
@@ -165,7 +230,21 @@
                           IsChecked="{Binding IsChecked, Mode=TwoWay}"
                           PointerPressed="OnNightCheckBoxPointerPressed"
                           ToolTip.Tip="Include this night in the Export actions" />
-                <TextBlock t:TableRow.Col="date" Text="{Binding SessionDateText}" />
+                <TextBlock t:TableRow.Col="date" Classes="mono" Text="{Binding SessionDateText}" />
+                <!-- The tally is the night's own frame table's, so the bar is drawn for a night
+                     that has been opened and is the bare track for one that has not: no row
+                     loads frames to fill its bar. -->
+                <controls:GradeBar t:TableRow.Col="grade"
+                                   Width="36"
+                                   Height="4"
+                                   Good="{Binding FrameTable.GoodCount, FallbackValue=0}"
+                                   Watch="{Binding FrameTable.WatchCount, FallbackValue=0}"
+                                   Reject="{Binding FrameTable.RejectCount, FallbackValue=0}"
+                                   ToolTip.Tip="{Binding FrameTable.TallyText, FallbackValue={x:Null}}" />
+                <TextBlock t:TableRow.Col="frames"
+                           Classes="tc-sub"
+                           Text="{Binding FrameCountText}"
+                           ToolTip.Tip="Frames in this night" />
                 <ItemsControl t:TableRow.Col="custom"
                               ItemsSource="{Binding LedgerCells}"
                               ItemTemplate="{StaticResource TableCustomCell}" />

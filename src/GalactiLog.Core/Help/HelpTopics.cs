@@ -747,7 +747,10 @@ public static class HelpTopics
             + "beside the date. The check box on a row selects that night and the lit row is "
             + "the night the pane shows. A plain click lights one night and clears the checks, "
             + "Ctrl and click adds or removes that night, and Shift and click adds the range from "
-            + "the lit night to it."),
+            + "the lit night to it. The figure beside the date is the night's frame count, and the "
+            + "thin bar is its grading tally, good then watch then reject, drawn once the night "
+            + "has been opened. The chevron folds the list into a rail of day numbers; press one "
+            + "to open that night, and point at it for the whole date."),
 
         // The thumbnail sentences moved to target.night-detail with the strip itself (the user's
         // B1 ruling of 2026-09-18): the paragraph describes the section the reader is looking at,
