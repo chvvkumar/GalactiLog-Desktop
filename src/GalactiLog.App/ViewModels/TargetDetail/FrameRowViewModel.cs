@@ -37,14 +37,19 @@ public sealed partial class FrameRowViewModel : ObservableObject
     /// through <see cref="ApplyBaseline"/>.</param>
     /// <param name="datePrefixed">P25 R7: true on a table whose detail spans more than one
     /// night, when the time cell carries the frame's local capture date as "MM-dd ".</param>
+    /// <param name="axes">The axes the row score is composed from: the selection of the night
+    /// this frame belongs to, as the owning table resolved it at construction. A later change
+    /// goes through <see cref="ApplyGradeAxes"/>.</param>
     public FrameRowViewModel(
         FrameRow row,
         IReadOnlyList<ColumnViewModel> columns,
         TimeZoneInfo zone,
         bool use24Hour,
         GradingBaseline baseline = GradingBaseline.Session,
-        bool datePrefixed = false)
+        bool datePrefixed = false,
+        GradeAxes axes = GradeAxes.All)
     {
+        _axes = axes;
         Row = row;
         Columns = columns;
         var clock = SessionTimeFormat.Format(row.CaptureDate, zone, use24Hour);
@@ -53,6 +58,11 @@ public sealed partial class FrameRowViewModel : ObservableObject
             : clock);
         ApplyBaseline(baseline);
     }
+
+    // The two inputs of the row score, kept so either can change without the other being asked
+    // for again.
+    private GradingBaseline _baseline;
+    private GradeAxes _axes;
 
     /// <summary>The read model behind the row. Task 6's raw-header query keys on
     /// <see cref="ImageId"/> from here; Phase 8's preview modal navigates the owning table's row
@@ -347,10 +357,12 @@ public sealed partial class FrameRowViewModel : ObservableObject
     /// The signal axis of the score is the detected stars deviation, which is session graded
     /// whichever way the toggle is set; sharpness and roundness follow the toggle. That is the
     /// web's own composition in <c>SessionAccordionCard.tsx</c> and it follows from spec 12.4's
-    /// rule that the signal metrics are always session graded.
+    /// rule that the signal metrics are always session graded. The score reads the axes the
+    /// row was last given and no others.
     /// </remarks>
     public void ApplyBaseline(GradingBaseline baseline)
     {
+        _baseline = baseline;
         var grading = Row.Grading;
         var word = GradedCellViewModel.WordFor(baseline);
         var rig = baseline == GradingBaseline.Rig;
@@ -375,7 +387,31 @@ public sealed partial class FrameRowViewModel : ObservableObject
         AduMedianCell = new GradedCellViewModel(
             AduMedianText, grading?.AduMedian, AduMedianTitle, "N0", "session");
 
-        RowScore = FrameQuality.CombinedScore(grading?.DetectedStars.Z, hfr?.Z, eccentricity?.Z);
+        UpdateScore();
+    }
+
+    /// <summary>
+    /// Recomposes the row score from <paramref name="axes"/>, the selection of the night this
+    /// frame belongs to. The score, its band, the row's tint classes and the Score cell follow;
+    /// the six graded cells do not, because each carries its own metric's deviation whichever
+    /// axes the score reads.
+    /// </summary>
+    public void ApplyGradeAxes(GradeAxes axes)
+    {
+        if (axes == _axes)
+        {
+            return;
+        }
+
+        _axes = axes;
+        UpdateScore();
+    }
+
+    // The row score and everything read from it, under the current baseline and axes. The
+    // composition itself is FrameGrading.RowScore, which the Copy Frame List dialog reads too.
+    private void UpdateScore()
+    {
+        RowScore = Row.Grading?.RowScore(_baseline, _axes);
         ScoreBand = FrameQuality.BandForScore(RowScore);
         IsScoreWatch = ScoreBand == QualityBand.Watch;
         IsScoreReject = ScoreBand == QualityBand.Reject;

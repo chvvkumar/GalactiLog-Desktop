@@ -560,7 +560,9 @@ public static class HelpTopics
         new("settings.display.defaults", "Defaults",
             "Defaults the pages start from. Targets per page sets how many targets a dashboard "
             + "page shows. Target chart opens on sets how many of the latest sessions the target "
-            + "chart pre-selects, from the latest session alone to the latest 20. Each page keeps "
+            + "chart pre-selects, from the latest session alone to the latest 20. Score frames by "
+            + "picks which of star count, HFR and eccentricity feed a frame's score on a night "
+            + "that has no selection of its own. Each page keeps "
             + "its own choices afterwards, and the chart's own All sessions toggle widens the "
             + "scope for the rest of the session without being saved."),
 
@@ -808,7 +810,9 @@ public static class HelpTopics
             + "group's median, in raw MAD units and not sigma; one MAD unit is about 0.67 sigma, "
             + "and a few bad frames cannot drag a median. A metric with under 8 measured values "
             + "in its group, or identical values, is left ungraded; star count, background ADU "
-            + "and guiding are always compared within the same night. The colour states the "
+            + "and guiding are always compared within the same night. Grade by picks which of "
+            + "star count, HFR and eccentricity feed the row score, for this night alone; a "
+            + "night without its own choice follows the default in Settings. The colour states the "
             + "verdict: better than typical, normal, watch, likely reject; a pill per metric "
             + "shows only the frames the night's outlier rule flagged, and Clear filters restores "
             + "every row. Grading is advisory: no frame is deleted or hidden."),

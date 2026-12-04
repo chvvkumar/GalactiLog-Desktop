@@ -262,6 +262,8 @@ public class ResetConfirmViewModelTests
 
         Assert.Contains(page.ClearedItems, line => line.Contains("activity log", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(page.ClearedItems, line => line.Contains("Merge manifests", StringComparison.Ordinal));
+        Assert.Equal("The grading axes chosen for individual nights", ResetConfirmViewModel.Describe("session_grade_axes"));
+        Assert.Contains("session_grade_axes", DatabaseReset.ClearedTables);
         Assert.Contains(page.ClearedItems, line => line.Contains("catalogue lookup cache", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(page.KeptItems, line => line.Contains("settings", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(page.KeptItems, line => line.Contains("OpenNGC", StringComparison.Ordinal));

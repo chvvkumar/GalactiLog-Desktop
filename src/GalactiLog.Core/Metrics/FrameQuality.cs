@@ -270,6 +270,16 @@ public static class FrameQuality
         }
     }
 
+    /// <summary>The row score over the axes a user selected: an axis outside
+    /// <paramref name="axes"/> is dropped exactly as an axis with no deviation is, so the
+    /// surviving weights renormalise the same way and a frame whose every selected axis is
+    /// ungraded has no score.</summary>
+    public static double? CombinedScore(double? zSignal, double? zSharp, double? zRound, GradeAxes axes)
+        => CombinedScore(
+            axes.HasFlag(GradeAxes.Stars) ? zSignal : null,
+            axes.HasFlag(GradeAxes.Hfr) ? zSharp : null,
+            axes.HasFlag(GradeAxes.Eccentricity) ? zRound : null);
+
     /// <summary>Spec 12.4's band for a row score: 60 and above better, 45 up to 60 neutral, 30 up
     /// to 45 watch, below 30 reject. Null score, null band, which is the shape
     /// <c>FrameRowViewModel.ScoreBand</c> carries.</summary>

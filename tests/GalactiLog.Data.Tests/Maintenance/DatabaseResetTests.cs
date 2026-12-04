@@ -50,6 +50,7 @@ public class DatabaseResetTests : IDisposable
         LibrarySeeder.AddFrame(_db.ConnectionString, target.Id, new DateOnly(2025, 3, 15));
         LibrarySeeder.AddMergeCandidate(_db.ConnectionString, "NGC7331 field");
         LibrarySeeder.AddSessionNote(_db.ConnectionString, target.Id, new DateOnly(2025, 3, 15), "clear");
+        LibrarySeeder.AddSessionGradeAxes(_db.ConnectionString, target.Id, new DateOnly(2025, 3, 15), "hfr");
 
         using var context = Open(tracking: true);
 

@@ -89,6 +89,13 @@ public static class SessionDetailMerge
             SessionDetailQuery.SplitPerRig(frames, rigOrder, SessionDetailQuery.BuildFilterAcquisitions))
         {
             Nights = spans,
+
+            // Each member carries at most its own night's entry, so the union holds one entry per
+            // night that has a selection of its own and a row is graded by its own night's.
+            GradeAxesByNight = nights
+                .SelectMany(night => night.GradeAxesByNight)
+                .GroupBy(entry => entry.Key)
+                .ToDictionary(group => group.Key, group => group.First().Value),
         };
     }
 

@@ -20,6 +20,7 @@ using GalactiLog.App.ViewModels;
 using GalactiLog.App.Views.TargetDetail.Layouts;
 using GalactiLog.App.Views.TargetDetail.Parts;
 using GalactiLog.Core.Help;
+using GalactiLog.Core.Metrics;
 using GalactiLog.Core.Phd2;
 using GalactiLog.Core.Settings;
 using Xunit;
@@ -404,9 +405,9 @@ public class FramesPartTests(ITestOutputHelper output)
     private static Visual? OpenFlyoutHost(HelpButton glyph)
         => glyph.Flyout is { IsOpen: true } flyout ? ((IPopupHostProvider)flyout).PopupHost as Visual : null;
 
-    /// <summary>A two-rig night's part in one of the three forms a width picks short of the
-    /// labelled one, or in that one: the compact two lines, then the one line with the outliers
-    /// button, with the pill row, and with the actions' labels.</summary>
+    /// <summary>A two-rig night's part in one of the forms a width picks: the compact two lines,
+    /// then the one line with the outliers button, with the pill row, with the actions' labels,
+    /// and with Grade by's axes named.</summary>
     private static (FramesPart Host, Cards.Harness Harness) FormHost(double width)
     {
         var (part, harness) = RigHost(card => new FramesPart { DataContext = card }, [RigA, RigB], width: width);
@@ -417,9 +418,10 @@ public class FramesPartTests(ITestOutputHelper output)
 
     [AvaloniaTheory]
     [InlineData(682d)]
-    [InlineData(1100d)]
+    [InlineData(1200d)]
     [InlineData(1500d)]
-    [InlineData(1900d)]
+    [InlineData(1850d)]
+    [InlineData(2000d)]
     public void FramesPart_EveryChromeControl_IsShownEnabledAndAboveTheColumnHeader_InEveryForm(double width)
     {
         // Red if a form drops, hides or disables a control the chrome holds, or draws one below
@@ -432,7 +434,7 @@ public class FramesPartTests(ITestOutputHelper output)
         foreach (var name in new[]
         {
             "ChromeLine", "GradingTally", "TallyGoodCount", "TallyWatchCount", "TallyRejectCount", "TallyMeanScore",
-            "TallyUngraded", "FramesHelp", "RigPillRow", "CompareToSession", "CompareToRig",
+            "TallyUngraded", "FramesHelp", "RigPillRow", "GradeByButton", "CompareToSession", "CompareToRig",
             "CopySelectedPathsButton", "RevealSelectedButton", "FrameColumnPicker",
             width >= FramesColumn.PillsWidth ? "OutlierPillRow" : "OutlierMenuButton", "ClearFiltersButton",
         })
@@ -461,7 +463,7 @@ public class FramesPartTests(ITestOutputHelper output)
 
     [AvaloniaTheory]
     [InlineData(682d)]
-    [InlineData(1100d)]
+    [InlineData(1200d)]
     [InlineData(1900d)]
     public void FramesPart_TheLegendAndTheShownCount_AreOnTheFooterLineUnderTheRows_InEveryForm(double width)
     {
@@ -556,23 +558,38 @@ public class FramesPartTests(ITestOutputHelper output)
     [InlineData(FramesColumn.WideWidth)]
     [InlineData(FramesColumn.PillsWidth)]
     [InlineData(FramesColumn.LabelsWidth)]
+    [InlineData(FramesColumn.GradeNamesWidth)]
     [InlineData(2400d)]
     public void FramesPart_FromEachWidthRule_ASingleRigNightWithEveryPill_KeepsTheChromeOnOneLine(double width)
     {
         // Red if, at the least width of a one-line form, a single-rig night with all five outlier
         // pills takes more than one line above the column header, or the line clips or overdraws
-        // an item: the three figures in FramesColumn are what this case measures.
+        // an item: the four figures in FramesColumn are what this case measures. Grade by is on
+        // the line at its widest for the form, which is what the loop over selections holds.
         var (part, harness, _) = FramesPartFilterTests.TwoRigHost(null, compact: false, width, fit: true, everyMetric: true);
         using var scope = harness;
         var pills = width >= FramesColumn.PillsWidth;
         output.WriteLine($"{width}: chrome {ChromeAbove(part)}, toolbar {part.Named<Control>("FrameTableToolbar").Bounds.Height}");
-
         Assert.False(part.IsCompact);
         Assert.Equal(pills ? 5 : 0, FramesPartFilterTests.Pills(part).Count(pill => pill.IsEffectivelyVisible));
         Assert.Equal(!pills, part.Named<Control>("OutlierMenuButton").IsEffectivelyVisible);
         Assert.Equal(0d, part.Named<Control>("FramesChrome").Bounds.Height);
-        Assert.True(ChromeAbove(part) <= OneLine + 0.5, $"the chrome above the column header is {ChromeAbove(part)} tall at {width}");
-        AssertTheToolbarClipsNothing(part, mostLines: 1);
+
+        // Every selection the button can show: all three, each pair, each single axis.
+        foreach (var axes in Enumerable.Range(1, (int)GradeAxes.All).Select(bits => (GradeAxes)bits).Reverse())
+        {
+            harness.TargetPage.DefaultGradeAxes = axes;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ChromeAbove(part) <= OneLine + 0.5, $"the chrome above the column header is {ChromeAbove(part)} tall at {width} graded by {axes}");
+            AssertTheToolbarClipsNothing(part, mostLines: 1);
+        }
+
+        // Grade by sits before Compare to, as a glyph until the actions take their labels.
+        var grade = part.Named<Button>("GradeByButton");
+        var gradeRight = grade.TranslatePoint(new Point(grade.Bounds.Width, 0), part)!.Value.X;
+        Assert.True(grade.IsEffectivelyVisible && grade.Bounds.Width >= 24d, $"Grade by is {grade.Bounds.Width} wide at {width}");
+        Assert.True(gradeRight <= part.Named<Control>("CompareToSegment").TranslatePoint(default, part)!.Value.X + 0.5, "Grade by is drawn over Compare to");
+        Assert.Equal(width < FramesColumn.LabelsWidth, part.Named<Control>("GradeByGlyph").IsEffectivelyVisible);
 
         // Compare to and help close the slot's right edge, against the actions.
         var help = part.Named<Control>("FramesHelp");
@@ -613,6 +630,20 @@ public class FramesPartTests(ITestOutputHelper output)
         var help = part.Named<HelpButton>("FramesHelp");
         var tallyRight = tally.TranslatePoint(new Point(tally.Bounds.Width, 0), part)!.Value.X;
         Assert.True(tallyRight <= session.TranslatePoint(default, part)!.Value.X + 0.5, "the tally is drawn over Compare to");
+
+        // Grade by is its glyph between the two, over neither, whatever it is graded by.
+        var grade = part.Named<Button>("GradeByButton");
+        foreach (var axes in new[] { GradeAxes.Stars | GradeAxes.Hfr, GradeAxes.All })
+        {
+            harness.TargetPage.DefaultGradeAxes = axes;
+            Dispatcher.UIThread.RunJobs();
+            var gradeLeft = grade.TranslatePoint(default, part)!.Value.X;
+            Assert.True(part.Named<Control>("GradeByGlyph").IsEffectivelyVisible && !part.Named<Control>("GradeByLabel").IsEffectivelyVisible, "Grade by draws its label in the compact form");
+            Assert.True(grade.Bounds.Width >= 24d && grade.Bounds.Height > 0, $"Grade by is {grade.Bounds.Width} wide");
+            Assert.True(tallyRight <= gradeLeft + 0.5, "the tally is drawn over Grade by");
+            Assert.True(gradeLeft + grade.Bounds.Width <= session.TranslatePoint(default, part)!.Value.X + 0.5, "Grade by is drawn over Compare to");
+            Assert.True(part.Named<Control>("FramesChrome").Bounds.Height <= OneLine + 0.5, $"the chrome line is more than one line graded by {axes}");
+        }
         Assert.True(help.IsEffectivelyVisible && help.IsEffectivelyEnabled, "the help glyph is hidden or disabled");
         Assert.True(help.TranslatePoint(new Point(help.Bounds.Width, 0), part)!.Value.X <= part.Bounds.Width + 0.5, "the help glyph is cut by the part's edge");
 
@@ -707,18 +738,24 @@ public class FramesPartTests(ITestOutputHelper output)
     }
 
     [AvaloniaTheory]
-    [InlineData(400d, true, false, false)]
-    [InlineData(FramesColumn.WideWidth - 1d, true, false, false)]
-    [InlineData(FramesColumn.WideWidth, false, false, false)]
-    [InlineData(FramesColumn.PillsWidth - 1d, false, false, false)]
-    [InlineData(FramesColumn.PillsWidth, false, true, false)]
-    [InlineData(FramesColumn.LabelsWidth - 1d, false, true, false)]
-    [InlineData(FramesColumn.LabelsWidth, false, true, true)]
-    [InlineData(4000d, false, true, true)]
-    public void FramesColumn_PicksTheFormFromTheWidth(double width, bool compact, bool pillRow, bool labels)
+    [InlineData(400d, true, false, false, false)]
+    [InlineData(FramesColumn.WideWidth - 1d, true, false, false, false)]
+    [InlineData(FramesColumn.WideWidth, false, false, false, false)]
+    [InlineData(FramesColumn.PillsWidth - 1d, false, false, false, false)]
+    [InlineData(FramesColumn.PillsWidth, false, true, false, false)]
+    [InlineData(FramesColumn.LabelsWidth - 1d, false, true, false, false)]
+    [InlineData(FramesColumn.LabelsWidth, false, true, true, false)]
+    [InlineData(FramesColumn.GradeNamesWidth - 1d, false, true, true, false)]
+    [InlineData(FramesColumn.GradeNamesWidth, false, true, true, true)]
+    [InlineData(4000d, false, true, true, true)]
+    public void FramesColumn_PicksTheFormFromTheWidth(double width, bool compact, bool pillRow, bool labels, bool names)
     {
         // Red if a width rule moves, or a wider region shows less than a narrower one.
         Assert.True(FramesColumn.WideWidth < FramesColumn.PillsWidth && FramesColumn.PillsWidth < FramesColumn.LabelsWidth);
+        Assert.True(FramesColumn.LabelsWidth < FramesColumn.GradeNamesWidth);
+        Assert.Equal(
+            (1140d, 1470d, 1805d, 1925d),
+            (FramesColumn.WideWidth, FramesColumn.PillsWidth, FramesColumn.LabelsWidth, FramesColumn.GradeNamesWidth));
         var part = new FramesPart();
         FramesColumn.Apply(part, width);
 
@@ -726,6 +763,7 @@ public class FramesPartTests(ITestOutputHelper output)
         Assert.Equal(pillRow, part.HasPillRow);
         Assert.Equal(labels, part.HasActionLabels);
         Assert.Equal(!labels, part.HasCompactActions);
+        Assert.Equal(names, part.HasGradeAxesNames);
     }
 
     [AvaloniaFact]

@@ -145,4 +145,56 @@ public class FrameQualityBandTests
         Assert.Equal(QualityBand.Neutral, FrameQuality.BandForScore(50d));
         Assert.Equal(QualityBand.Reject, FrameQuality.BandForZ(50d));
     }
+
+    // ---- the score over a selection of axes ---------------------------------------------------
+
+    /// <summary>Leaving an axis out of the selection is the same as that axis having no
+    /// deviation: the surviving weights renormalise the same way, whatever the excluded axis
+    /// measured.</summary>
+    [Theory]
+    [InlineData(GradeAxes.Hfr | GradeAxes.Eccentricity)]
+    [InlineData(GradeAxes.Stars | GradeAxes.Eccentricity)]
+    [InlineData(GradeAxes.Stars | GradeAxes.Hfr)]
+    [InlineData(GradeAxes.Stars)]
+    [InlineData(GradeAxes.Hfr)]
+    [InlineData(GradeAxes.Eccentricity)]
+    public void CombinedScore_AnExcludedAxis_EqualsThatAxisBeingNull(GradeAxes axes)
+    {
+        const double signal = 2.5d;
+        const double sharp = -1d;
+        const double round = 0.75d;
+
+        var expected = FrameQuality.CombinedScore(
+            axes.HasFlag(GradeAxes.Stars) ? signal : null,
+            axes.HasFlag(GradeAxes.Hfr) ? sharp : null,
+            axes.HasFlag(GradeAxes.Eccentricity) ? round : null);
+
+        Assert.NotNull(expected);
+        Assert.Equal(expected!.Value, FrameQuality.CombinedScore(signal, sharp, round, axes)!.Value, 9);
+
+        // And it is not the three-axis score: the excluded deviation really is out of it.
+        Assert.NotEqual(FrameQuality.CombinedScore(signal, sharp, round)!.Value, expected.Value, 9);
+    }
+
+    [Theory]
+    [InlineData(2d, 0d, 0d)]
+    [InlineData(1d, -1d, -1d)]
+    [InlineData(3d, 0d, null)]
+    [InlineData(null, 2d, 2d)]
+    public void CombinedScore_OverAllThreeAxes_IsTheThreeArgumentScore(double? s, double? sh, double? r)
+        => Assert.Equal(
+            FrameQuality.CombinedScore(s, sh, r)!.Value,
+            FrameQuality.CombinedScore(s, sh, r, GradeAxes.All)!.Value,
+            9);
+
+    /// <summary>A frame whose only graded axes are outside the selection has no score: it is
+    /// ungraded, not scored on an axis the user left out.</summary>
+    [Fact]
+    public void CombinedScore_EverySelectedAxisNull_IsNull()
+    {
+        Assert.Null(FrameQuality.CombinedScore(2d, null, null, GradeAxes.Hfr | GradeAxes.Eccentricity));
+        Assert.Null(FrameQuality.CombinedScore(null, 2d, 2d, GradeAxes.Stars));
+        Assert.Null(FrameQuality.CombinedScore(2d, 2d, 2d, GradeAxes.None));
+        Assert.Null(FrameQuality.CombinedScore(null, null, null, GradeAxes.All));
+    }
 }

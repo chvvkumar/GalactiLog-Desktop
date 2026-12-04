@@ -5,6 +5,7 @@
              xmlns:detailviews="using:GalactiLog.App.Views.TargetDetail"
              xmlns:controls="using:GalactiLog.App.Controls"
              xmlns:local="using:GalactiLog.App.Views.TargetDetail.Parts"
+             xmlns:metrics="using:GalactiLog.Core.Metrics"
              x:Class="GalactiLog.App.Views.TargetDetail.Parts.FramesPart"
              x:Name="Root"
              x:DataType="detail:SessionCardViewModel">
@@ -14,9 +15,9 @@
   </UserControl.Styles>
 
   <!-- The chrome above the column header is one line, and two in the compact form; the code-behind
-       places the moving controls. One line: the chrome line (tally, Filter segment, Compare to,
-       help) is drawn by the table on its toolbar, before the table's actions, and the row above
-       the table is empty. Compact: the chrome line stays on the row above the table without the
+       places the moving controls. One line: the chrome line (tally, Filter segment, Grade by,
+       Compare to, help) is drawn by the table on its toolbar, before the table's actions, and the
+       row above the table is empty. Compact: the chrome line stays on the row above the table without the
        Filter segment, which the table's toolbar draws instead. The table is on the starred row,
        which bounds it. -->
   <Grid x:Name="FramesSection"
@@ -24,7 +25,7 @@
         MinHeight="0">
     <ContentControl Grid.Row="0" x:Name="FramesChrome" HorizontalContentAlignment="Stretch">
       <!-- The left of the line wraps when short; Compare to and help keep the right edge. -->
-      <Grid x:Name="ChromeLine" ColumnDefinitions="*,Auto,Auto">
+      <Grid x:Name="ChromeLine" ColumnDefinitions="*,Auto,Auto,Auto">
         <WrapPanel Orientation="Horizontal" ItemSpacing="14" LineSpacing="4" VerticalAlignment="Center">
           <!-- Spec 12.4's tally: one chip per grading band, a dot in the band's ink then the
                band's name and its count, then the mean score and the ungraded count as quiet
@@ -190,8 +191,77 @@
             </ContentControl>
           </ContentControl>
         </WrapPanel>
-        <local:CompareToSegment x:Name="CompareToSegment" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" />
-        <controls:HelpButton x:Name="FramesHelp" Grid.Column="2" Margin="6,0,0,0" Topic="target.frames" VerticalAlignment="Center" />
+        <!-- Grade by: which of the three axes feed this night's row score. The button takes the
+             accent form when they are not all three, so a narrowed score shows without the
+             flyout. It is a glyph, as the table's actions are, until the form has room for
+             labels; then it reads "Grade by", and in the widest form names the axes in use
+             after that when narrowed. The tip says so in every form. Each box is one way with a
+             command, and the last checked one is disabled rather than refused: a box flips its
+             own check before its command runs. -->
+        <Button x:Name="GradeByButton"
+                Grid.Column="1"
+                Classes="sm"
+                Classes.accent="{Binding IsGradeAxesNarrowed}"
+                Margin="12,0,0,0"
+                VerticalAlignment="Center"
+                ToolTip.Tip="{Binding GradeAxesTip}"
+                AutomationProperties.Name="Grade by"
+                AutomationProperties.HelpText="{Binding GradeAxesTip}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <Path x:Name="GradeByGlyph"
+                  Classes="icon-glyph"
+                  Width="16"
+                  Height="16"
+                  VerticalAlignment="Center"
+                  IsVisible="False"
+                  Data="{StaticResource IconGradeAxes}" />
+            <TextBlock x:Name="GradeByLabel" Text="Grade by" VerticalAlignment="Center" />
+            <TextBlock x:Name="GradeByNamedLabel" Text="{Binding GradeAxesLabel}" VerticalAlignment="Center" />
+            <Path x:Name="GradeByChevron"
+                  Classes="icon-glyph"
+                  Width="16"
+                  Height="16"
+                  VerticalAlignment="Center"
+                  Data="{StaticResource IconChevronDown}" />
+          </StackPanel>
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel x:Name="GradeByMenu" Spacing="4" MinWidth="200" MaxWidth="260">
+                <TextBlock Classes="t-label muted" Text="Score frames by" />
+                <CheckBox x:Name="GradeByStarsBox"
+                          Content="Star count"
+                          IsChecked="{Binding GradeByStars, Mode=OneWay}"
+                          IsEnabled="{Binding CanToggleGradeByStars}"
+                          Command="{Binding ToggleGradeAxisCommand}"
+                          CommandParameter="{x:Static metrics:GradeAxes.Stars}" />
+                <CheckBox x:Name="GradeByHfrBox"
+                          Content="HFR"
+                          IsChecked="{Binding GradeByHfr, Mode=OneWay}"
+                          IsEnabled="{Binding CanToggleGradeByHfr}"
+                          Command="{Binding ToggleGradeAxisCommand}"
+                          CommandParameter="{x:Static metrics:GradeAxes.Hfr}" />
+                <CheckBox x:Name="GradeByEccentricityBox"
+                          Content="Eccentricity"
+                          IsChecked="{Binding GradeByEccentricity, Mode=OneWay}"
+                          IsEnabled="{Binding CanToggleGradeByEccentricity}"
+                          Command="{Binding ToggleGradeAxisCommand}"
+                          CommandParameter="{x:Static metrics:GradeAxes.Eccentricity}" />
+                <Button x:Name="GradeByUseDefault"
+                        Classes="quiet sm"
+                        Content="Use default"
+                        HorizontalAlignment="Left"
+                        Command="{Binding UseDefaultGradeAxesCommand}"
+                        IsEnabled="{Binding HasGradeAxesOverride}" />
+                <TextBlock x:Name="GradeByCaption"
+                           Classes="t-label muted"
+                           TextWrapping="Wrap"
+                           Text="{Binding GradeAxesCaption}" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <local:CompareToSegment x:Name="CompareToSegment" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" />
+        <controls:HelpButton x:Name="FramesHelp" Grid.Column="3" Margin="6,0,0,0" Topic="target.frames" VerticalAlignment="Center" />
       </Grid>
     </ContentControl>
 

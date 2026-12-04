@@ -49,7 +49,7 @@ public sealed class SessionDetailQuery(
         context.Database.OpenConnection();
         var connection = (SqliteConnection)context.Database.GetDbConnection();
 
-        var (rows, notes) = Read(connection, groupKey, sessionDate, map);
+        var (rows, notes, gradeAxes) = Read(connection, groupKey, sessionDate, map);
         if (rows.Count == 0)
         {
             return null;
@@ -159,7 +159,12 @@ public sealed class SessionDetailQuery(
             nightReference.ImageId,
             nightReference.Paths.Count > 0 ? nightReference.Paths[0] : null,
             nightReference.Paths,
-            SplitPerRig(frames, rigOrder, BuildFilterAcquisitions));
+            SplitPerRig(frames, rigOrder, BuildFilterAcquisitions))
+        {
+            GradeAxesByNight = gradeAxes is { } axes
+                ? new Dictionary<DateOnly, GradeAxes> { [sessionDate] = axes }
+                : SessionDetail.NoGradeAxes,
+        };
     }
 
     // ---- the night's rigs (PAR-004) and their reference frames (PAR-008) ----------------
@@ -333,7 +338,7 @@ public sealed class SessionDetailQuery(
     // is nothing to push into SQL here, because the frame rows are the deliverable, not an
     // intermediate. raw_headers is deliberately not selected: it is the largest column in the
     // table and only one frame's worth is ever displayed (Task 6 reads it per frame).
-    private static (List<Row> Rows, string? Notes) Read(
+    private static (List<Row> Rows, string? Notes, GradeAxes? GradeAxes) Read(
         SqliteConnection connection,
         string groupKey,
         DateOnly sessionDate,
@@ -367,12 +372,16 @@ public sealed class SessionDetailQuery(
 
         if (isTarget)
         {
-            // Statement 2 exists only for a resolved key: an obj: group has no target id to key a
-            // session note on, so its Notes is always null.
+            // Statements 2 and 3 exist only for a resolved key: an obj: group has no target id to
+            // key a session note or a night's grade axes on, so its Notes is always null and it
+            // carries no selection of its own.
             text +=
                 $"""
 
                 SELECT notes FROM session_notes
+                WHERE target_id = {parameters.Add(targetId)} AND session_date = {dateParam};
+
+                SELECT axes FROM session_grade_axes
                 WHERE target_id = {parameters.Add(targetId)} AND session_date = {dateParam};
                 """;
         }
@@ -448,12 +457,22 @@ public sealed class SessionDetailQuery(
         }
 
         string? notes = null;
-        if (isTarget && reader.NextResult() && reader.Read())
+        GradeAxes? gradeAxes = null;
+        if (isTarget && reader.NextResult())
         {
-            notes = SqlReaders.ReadText(reader, 0);
+            if (reader.Read())
+            {
+                notes = SqlReaders.ReadText(reader, 0);
+            }
+
+            // A stored value naming no axis parses to null, which reads as no row at all.
+            if (reader.NextResult() && reader.Read())
+            {
+                gradeAxes = GradeAxesText.Parse(SqlReaders.ReadText(reader, 0));
+            }
         }
 
-        return (rows, notes);
+        return (rows, notes, gradeAxes);
     }
 
     // ---- ranges and medians ------------------------------------------------------------
