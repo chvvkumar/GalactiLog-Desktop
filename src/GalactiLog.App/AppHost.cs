@@ -1070,7 +1070,13 @@ public static class AppHost
         // display document above.
         builder.Services.AddSingleton(serviceProvider => new TargetPageState(
             initialDisplay.TargetPage,
-            serviceProvider.GetRequiredService<DisplayColumnWriter>().Write));
+            serviceProvider.GetRequiredService<DisplayColumnWriter>().Write,
+            // A night's own grade axes, one row per (target, night), written off the UI thread.
+            // Resolved per write: the holder is built before the repository is first needed.
+            saveNightGradeAxes: (targetId, sessionDate, axes) => serviceProvider
+                .GetRequiredService<TargetWriteRepository>()
+                .SaveSessionGradeAxes(targetId, sessionDate, axes),
+            logger: serviceProvider.GetRequiredService<ILogger<TargetPageState>>()));
 
         builder.Services.AddSingleton(serviceProvider =>
         {
@@ -1415,7 +1421,13 @@ public static class AppHost
                 // P25 R7: a merged night's rows carry their capture date in the Time cell.
                 datePrefixed: detail.Nights.Count > 1,
                 // The dot beside each row's filter name, in the colour the chart pills draw.
-                filterTint: serviceProvider.GetRequiredService<ChartSelectionViewModel>().FilterTint));
+                filterTint: serviceProvider.GetRequiredService<ChartSelectionViewModel>().FilterTint,
+                // The grade axes: each row is scored by its own night's selection, which the
+                // holder resolves from the group key, the row's night and what the detail was
+                // read with.
+                groupKey: detail.GroupKey,
+                nights: detail.FrameNights(),
+                storedGradeAxes: detail.GradeAxesByNight));
 
         // The per-session chart factory (Phase 6 Task 8). One chart per expanded session card,
         // built from the SessionDetail the card loaded, so it holds the frames it was handed and
@@ -2315,7 +2327,10 @@ public static class AppHost
             unsubscribeCustomColumnsChanged: handler => customColumns.Changed -= handler,
             // The font picker's live swap, named here as the theme's is above: replaces the
             // FontSans resource and the charts' typeface.
-            applyFont: FontManager.Apply));
+            applyFont: FontManager.Apply,
+            // The Defaults card's grade axes are the target page's own holder, so the default
+            // has one live copy and one writer.
+            targetPage: serviceProvider.GetRequiredService<TargetPageState>()));
         });
 
         builder.Services.AddSingleton(serviceProvider => new StorageTabViewModel(

@@ -1119,6 +1119,11 @@
   <Style Selector="Button:pointerover Path.icon-glyph">
     <Setter Property="Stroke" Value="{DynamicResource ColorTextPrimary}" />
   </Style>
+  <!-- A glyph inside an accent button takes the button's ink, at rest and under the pointer.
+       After the two glyph rules above, which it has to win over. -->
+  <Style Selector="Button.accent Path.icon-glyph, Button.accent:pointerover Path.icon-glyph">
+    <Setter Property="Stroke" Value="{DynamicResource ColorAccent}" />
+  </Style>
   <Style Selector="TextBlock.help-paragraph">
     <Setter Property="Foreground" Value="{DynamicResource ColorTextSecondary}" />
   </Style>

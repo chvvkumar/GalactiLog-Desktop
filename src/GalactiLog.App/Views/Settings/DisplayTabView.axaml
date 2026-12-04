@@ -3,6 +3,7 @@
              xmlns:controls="using:GalactiLog.App.Controls"
              xmlns:conv="using:GalactiLog.App.Converters"
              xmlns:dashboard="using:GalactiLog.App.ViewModels.Dashboard"
+             xmlns:metrics="using:GalactiLog.Core.Metrics"
              xmlns:settings="using:GalactiLog.App.ViewModels.Settings"
              xmlns:theme="using:GalactiLog.App.Theme"
              x:Class="GalactiLog.App.Views.Settings.DisplayTabView"
@@ -146,6 +147,36 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
             <TextBlock Text="The chart's own All sessions toggle widens the scope for the rest of the session and is deliberately not saved."
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource ColorTextTertiary}" />
+          </StackPanel>
+
+          <!-- The default grade axes. Each box is one way with a command and saves at once; the
+               last checked one is disabled rather than refused, because a box flips its own check
+               before its command runs. -->
+          <StackPanel x:Name="DefaultGradeAxes" Spacing="4">
+            <TextBlock Text="Score frames by" Foreground="{DynamicResource ColorTextSecondary}" />
+            <StackPanel Orientation="Horizontal" Spacing="16">
+              <CheckBox x:Name="DefaultGradeByStars"
+                        Content="Star count"
+                        IsChecked="{Binding GradeByStars, Mode=OneWay}"
+                        IsEnabled="{Binding CanToggleGradeByStars}"
+                        Command="{Binding ToggleDefaultGradeAxisCommand}"
+                        CommandParameter="{x:Static metrics:GradeAxes.Stars}" />
+              <CheckBox x:Name="DefaultGradeByHfr"
+                        Content="HFR"
+                        IsChecked="{Binding GradeByHfr, Mode=OneWay}"
+                        IsEnabled="{Binding CanToggleGradeByHfr}"
+                        Command="{Binding ToggleDefaultGradeAxisCommand}"
+                        CommandParameter="{x:Static metrics:GradeAxes.Hfr}" />
+              <CheckBox x:Name="DefaultGradeByEccentricity"
+                        Content="Eccentricity"
+                        IsChecked="{Binding GradeByEccentricity, Mode=OneWay}"
+                        IsEnabled="{Binding CanToggleGradeByEccentricity}"
+                        Command="{Binding ToggleDefaultGradeAxisCommand}"
+                        CommandParameter="{x:Static metrics:GradeAxes.Eccentricity}" />
+            </StackPanel>
+            <TextBlock Text="Which measurements feed a frame's good, watch or reject score on the target page. A night can be given its own selection from Grade by above its frames."
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource ColorTextTertiary}" />
           </StackPanel>

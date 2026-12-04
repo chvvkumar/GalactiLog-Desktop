@@ -36,11 +36,11 @@ public sealed record FrameListFormatOption(FrameListFormat Value, string Label);
 /// </para>
 /// <para>
 /// The verdict per frame is the row score band, which is <see cref="FrameQuality.BandForScore"/>
-/// over <see cref="FrameQuality.CombinedScore"/> of the frame's three axes under the page's active
-/// baseline. Not the per-cell bands and not the outlier flags. Nothing here re-derives a band: the
-/// deviations come from <c>FrameRow.Grading</c>, which the session query already computed, and the
-/// two ladders are the Core functions the frame table reads, so the dialog and the table cannot
-/// disagree.
+/// over <c>FrameGrading.RowScore</c> under the page's active baseline and the grade axes of the
+/// frame's night. Not the per-cell bands and not the outlier flags. Nothing here re-derives a band:
+/// the deviations come from <c>FrameRow.Grading</c>, which the session query already computed, the
+/// score is the one composition the frame table's row reads, and the axes are resolved by
+/// <see cref="TargetPageState"/>'s rule, so the dialog and the table cannot disagree.
 /// </para>
 /// </remarks>
 public sealed partial class FrameListDialogViewModel : ObservableObject, IModalPageViewModel, IDisposable
@@ -271,6 +271,20 @@ public sealed partial class FrameListDialogViewModel : ObservableObject, IModalP
         var groupKey = _groupKey;
         var baseline = _targetPage.GradingBaseline;
 
+        // The grade axes as they stand now, read here because the holder belongs to the UI
+        // thread: the default, and the selection this process has set for each checked night.
+        // The read below resolves each night from these and from the detail it loads, by the
+        // holder's own rule, so the list and the frame table grade a night by the same axes.
+        var defaultAxes = _targetPage.DefaultGradeAxes;
+        var setAxes = new Dictionary<DateOnly, GradeAxes?>();
+        foreach (var night in nights)
+        {
+            if (_targetPage.TryGetNightGradeAxes(groupKey, night.Date, out var set))
+            {
+                setAxes[night.Date] = set;
+            }
+        }
+
         PendingLoad = Task.Run(() =>
         {
             var frames = new List<GradedPath>();
@@ -298,9 +312,17 @@ public sealed partial class FrameListDialogViewModel : ObservableObject, IModalP
                     continue;
                 }
 
-                foreach (var frame in detail.Frames)
+                // Each frame by its own night, so a detail that holds more than one night grades
+                // each by its own axes.
+                var frameNights = detail.FrameNights();
+                for (var index = 0; index < detail.Frames.Count; index++)
                 {
-                    frames.Add(new GradedPath(frame.FilePath, VerdictOf(frame, baseline)));
+                    var frameNight = frameNights[index];
+                    var axes = setAxes.TryGetValue(frameNight, out var set)
+                        ? set ?? defaultAxes
+                        : detail.GradeAxesByNight.TryGetValue(frameNight, out var stored) ? stored : defaultAxes;
+                    var frame = detail.Frames[index];
+                    frames.Add(new GradedPath(frame.FilePath, VerdictOf(frame, baseline, axes)));
                 }
             }
 
@@ -322,27 +344,11 @@ public sealed partial class FrameListDialogViewModel : ObservableObject, IModalP
         RefreshTally();
     }
 
-    /// <summary>Spec 12.4's row score band for one frame under the page's active baseline: the
-    /// signal axis from detected stars, the sharpness axis from HFR and the roundness axis from
-    /// eccentricity, combined and banded by the Core functions the frame table reads.</summary>
-    /// <remarks>The "Compare to" toggle governs the sharpness and roundness axes only. Detected
-    /// stars is a signal metric and is always graded against the night's own baseline, which is
-    /// why <c>FrameGrading</c> carries no rig twin for it.</remarks>
-    private static QualityBand? VerdictOf(FrameRow frame, GradingBaseline baseline)
-    {
-        if (frame.Grading is not { } grading)
-        {
-            return null;
-        }
-
-        var sharp = baseline == GradingBaseline.Rig ? grading.RigHfr : grading.SessionHfr;
-        var round = baseline == GradingBaseline.Rig
-            ? grading.RigEccentricity
-            : grading.SessionEccentricity;
-
-        return FrameQuality.BandForScore(
-            FrameQuality.CombinedScore(grading.DetectedStars.Z, sharp.Z, round.Z));
-    }
+    /// <summary>Spec 12.4's row score band for one frame under the page's active baseline and
+    /// its night's grade axes: <c>FrameGrading.RowScore</c>, the composition the frame table's
+    /// row reads, banded by the Core ladder the table reads.</summary>
+    private static QualityBand? VerdictOf(FrameRow frame, GradingBaseline baseline, GradeAxes axes)
+        => FrameQuality.BandForScore(frame.Grading?.RowScore(baseline, axes));
 
     private static string BuildPartialLoadText(IReadOnlyList<DateOnly> failed, int nightCount)
     {

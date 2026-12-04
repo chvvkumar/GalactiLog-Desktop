@@ -217,6 +217,13 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
     // so a flip on another night's pane is visible here (P13 phase review P2-1).
     private readonly TargetPageState _targetPage;
 
+    // What the grade axes of a row are looked up by: the page's group key, each row's night by
+    // capture index (null on a table built without them), and the selections the detail was read
+    // with.
+    private readonly string _groupKey;
+    private readonly DateOnly?[] _rowNights;
+    private readonly IReadOnlyDictionary<DateOnly, GradeAxes> _storedGradeAxes;
+
     /// <param name="frames">The session's frame rows from <c>SessionDetailQuery</c>, in capture
     /// order.</param>
     /// <param name="display">The display document as the host read it, by value (ruling Q13). The
@@ -264,6 +271,14 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
     /// dot beside the filter name: <c>ChartSelectionViewModel.FilterTint</c> in the application,
     /// the same resolution every other filter dot on the page uses. Null draws the shared
     /// fallback grey. Called once per distinct filter, never per row.</param>
+    /// <param name="groupKey">The page's group key, <c>SessionDetail.GroupKey</c>, which with a
+    /// night names the selection of grade axes a row is scored by. Null with
+    /// <paramref name="nights"/> null scores every row by the default selection.</param>
+    /// <param name="nights"><c>SessionDetail.FrameNights()</c>: the night each frame belongs to,
+    /// index for index with <paramref name="frames"/>, so a merged card's rows are each scored by
+    /// their own night's axes.</param>
+    /// <param name="storedGradeAxes"><c>SessionDetail.GradeAxesByNight</c>, the selections the
+    /// detail was read with. A selection made in this process outranks it.</param>
     public FrameTableViewModel(
         IReadOnlyList<FrameRow> frames,
         DisplaySettings display,
@@ -278,7 +293,10 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
         Action<Action>? post = null,
         TargetPageState? targetPage = null,
         bool datePrefixed = false,
-        Func<string, IBrush>? filterTint = null)
+        Func<string, IBrush>? filterTint = null,
+        string? groupKey = null,
+        IReadOnlyList<DateOnly>? nights = null,
+        IReadOnlyDictionary<DateOnly, GradeAxes>? storedGradeAxes = null)
     {
         _columns = columns;
         _targetPage = targetPage ?? new TargetPageState();
@@ -400,8 +418,18 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
             pill.PropertyChanged += OnRigPillChanged;
         }
 
-        _captureOrder = [.. frames.Select(frame => new FrameRowViewModel(
-            frame, Columns, zone, general.Use24HTime, _targetPage.GradingBaseline, datePrefixed)
+        // Each row's night, so a merged card's rows are graded by their own night's axes. A
+        // table built without them has no date to look up and grades by the default selection.
+        _groupKey = groupKey ?? "";
+        _storedGradeAxes = storedGradeAxes ?? SessionDetail.NoGradeAxes;
+        _rowNights = new DateOnly?[frames.Count];
+        for (var index = 0; index < _rowNights.Length && index < (nights?.Count ?? 0); index++)
+        {
+            _rowNights[index] = nights![index];
+        }
+
+        _captureOrder = [.. frames.Select((frame, index) => new FrameRowViewModel(
+            frame, Columns, zone, general.Use24HTime, _targetPage.GradingBaseline, datePrefixed, GradeAxesAt(index))
         {
             RigIndex = rigIndices[frame.Rig],
             FilterDot = FilterDot(frame.FilterUsed),
@@ -456,6 +484,10 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
         // table reaches every other live table and every table built afterwards (P13 phase review
         // P2-1). Detached in Dispose, beside the column writer's detach.
         _targetPage.PropertyChanged += OnTargetPageChanged;
+
+        // The grade axes, the default or a night's own. The same holder, so a change made on the
+        // toolbar, in Settings or on another pane re-scores this table's rows. Detached in Dispose.
+        _targetPage.GradeAxesChanged += OnGradeAxesChanged;
     }
 
     /// <summary>The rows in their current sort order, capture order until the first sort. Replaced
@@ -1130,6 +1162,7 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
         SelectedRows.CollectionChanged -= OnSelectedRowsChanged;
         _columns.Changed -= OnColumnsChanged;
         _targetPage.PropertyChanged -= OnTargetPageChanged;
+        _targetPage.GradeAxesChanged -= OnGradeAxesChanged;
         _unsubscribeDisplayChanged?.Invoke(OnDisplayChanged);
 
         // The pills are this table's own and die with it, but a handler left on one would keep the
@@ -1224,8 +1257,30 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
         RecomputeTally();
     }
 
-    // The tally, over the loaded night's frames. Called at construction and on every baseline
-    // flip, and by nothing else: the counts do not move when the outlier filter does.
+    // The axes the row at a capture index is scored by: its own night's selection, or the default
+    // for a row with no night.
+    private GradeAxes GradeAxesAt(int captureIndex)
+        => _rowNights[captureIndex] is { } night
+            ? _targetPage.EffectiveGradeAxes(_groupKey, night, _storedGradeAxes.TryGetValue(night, out var stored) ? stored : null)
+            : _targetPage.DefaultGradeAxes;
+
+    // A change of the default selection or of some night's. Every row is asked, over
+    // _captureOrder for the reason the baseline flip is, and a row whose axes did not move does
+    // nothing. Nothing is re-projected: the axes are not a filter and not an order. A table
+    // sorted by score keeps its order until the next sort, as it does across a baseline flip.
+    private void OnGradeAxesChanged()
+    {
+        for (var index = 0; index < _captureOrder.Count; index++)
+        {
+            _captureOrder[index].ApplyGradeAxes(GradeAxesAt(index));
+        }
+
+        RecomputeTally();
+    }
+
+    // The tally, over the loaded night's frames. Called at construction, on every baseline flip
+    // and on every change of the grade axes, and by nothing else: the counts do not move when the
+    // outlier filter does.
     private void RecomputeTally()
     {
         var good = 0;

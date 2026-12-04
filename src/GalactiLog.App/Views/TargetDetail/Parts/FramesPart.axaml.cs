@@ -18,6 +18,9 @@ public partial class FramesPart : UserControl
     public static readonly StyledProperty<bool> HasActionLabelsProperty =
         AvaloniaProperty.Register<FramesPart, bool>(nameof(HasActionLabels), defaultValue: true);
 
+    public static readonly StyledProperty<bool> HasGradeAxesNamesProperty =
+        AvaloniaProperty.Register<FramesPart, bool>(nameof(HasGradeAxesNames), defaultValue: true);
+
     public static readonly StyledProperty<Control?> ToolbarItemProperty =
         AvaloniaProperty.Register<FramesPart, Control?>(nameof(ToolbarItem));
 
@@ -40,8 +43,9 @@ public partial class FramesPart : UserControl
         Place();
     }
 
-    /// <summary>True draws the chrome on two lines, the narrowest form: the tally, Compare to
-    /// without its label and help above the table's toolbar, and on the toolbar's line the Filter
+    /// <summary>True draws the chrome on two lines, the narrowest form: the tally, Grade by as a
+    /// glyph, Compare to without its label and help above the table's toolbar, and on the
+    /// toolbar's line the Filter
     /// segment, its outlier pills behind one button, and the actions as glyphs. False draws it all
     /// on the toolbar's line.</summary>
     public bool IsCompact
@@ -58,12 +62,21 @@ public partial class FramesPart : UserControl
         set => SetValue(HasPillRowProperty, value);
     }
 
-    /// <summary>On the one line, whether the table's actions carry their labels; false draws them
-    /// as glyphs, as the compact form always does.</summary>
+    /// <summary>On the one line, whether the table's actions and Grade by carry their labels;
+    /// false draws them as glyphs, as the compact form always does.</summary>
     public bool HasActionLabels
     {
         get => GetValue(HasActionLabelsProperty);
         set => SetValue(HasActionLabelsProperty, value);
+    }
+
+    /// <summary>Where Grade by carries its label, whether the label names the axes in use when
+    /// they are not all three ("Grade by: HFR, Ecc"); false leaves it at "Grade by", and the
+    /// button's accent form and its tip carry the selection.</summary>
+    public bool HasGradeAxesNames
+    {
+        get => GetValue(HasGradeAxesNamesProperty);
+        set => SetValue(HasGradeAxesNamesProperty, value);
     }
 
     /// <summary>What the frame table draws on its toolbar's line before its actions: the whole
@@ -96,6 +109,11 @@ public partial class FramesPart : UserControl
         else if (change.Property == HasActionLabelsProperty)
         {
             HasCompactActions = IsCompact || !HasActionLabels;
+            ShowGradeBy();
+        }
+        else if (change.Property == HasGradeAxesNamesProperty)
+        {
+            ShowGradeBy();
         }
         else if (change.Property == DataContextProperty)
         {
@@ -144,6 +162,19 @@ public partial class FramesPart : UserControl
         ShowPills();
     }
 
+    // Grade by follows the table's actions: a glyph until the form has room for labels, then its
+    // two words, and from the form with room for them the axes in use after the words when they
+    // are not all three. In every form its tip says what the full label would, and its accent
+    // form marks a narrowed selection.
+    private void ShowGradeBy()
+    {
+        var labelled = !HasCompactActions;
+        GradeByGlyph.IsVisible = !labelled;
+        GradeByLabel.IsVisible = labelled && !HasGradeAxesNames;
+        GradeByNamedLabel.IsVisible = labelled && HasGradeAxesNames;
+        GradeByChevron.IsVisible = labelled;
+    }
+
     // Set from code: the bound row stayed empty on first load, and the cause was not found.
     private void ShowPills()
     {
@@ -172,12 +203,17 @@ public partial class FramesPart : UserControl
     // where the table will be, whole, and hands it over once the table is there.
     private void Place()
     {
+        // Grade by moves with the chrome line, and a flyout left open over the move would keep
+        // its place and lose the card.
+        GradeByButton.Flyout?.Hide();
+
         ToolbarItem = null;
         FramesChrome.Content = null;
         PillHost.Content = null;
 
         HasCompactActions = IsCompact || !HasActionLabels;
         CompareToSegment.HasLabel = !IsCompact;
+        ShowGradeBy();
         _hasTable = _card?.FrameTable is not null;
         if (IsCompact)
         {

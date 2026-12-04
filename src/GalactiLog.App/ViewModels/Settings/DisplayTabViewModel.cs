@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.Input;
 using GalactiLog.App.Services;
 using GalactiLog.App.Theme;
 using GalactiLog.App.ViewModels.Dashboard;
+using GalactiLog.App.ViewModels.TargetDetail;
+using GalactiLog.Core.Metrics;
 using GalactiLog.Core.Settings;
 using GalactiLog.Data.Queries;
 using Microsoft.Extensions.Logging;
@@ -179,6 +181,11 @@ public sealed partial class DisplayTabViewModel : GeneralSettingsTabViewModel, I
     /// <see cref="DisposeCore"/>.</param>
     /// <param name="applyFont">Normally <c>FontManager.Apply</c>, the default, which swaps the
     /// <c>FontSans</c> resource and the charts' typeface. Optional so a test can observe it.</param>
+    /// <param name="targetPage">The process-wide <c>display.target_page</c> holder, whose default
+    /// grade axes the Defaults card edits. It is the holder that writes the key, through the one
+    /// chain over the display document, and every live frame table follows it. Optional and
+    /// trailing; null gives the tab a private holder on the fresh-profile default that writes
+    /// nowhere.</param>
     public DisplayTabViewModel(
         Func<GeneralSettings> loadGeneral,
         Func<Func<GeneralSettings, GeneralSettings>, GeneralSettings> mutateGeneral,
@@ -200,7 +207,8 @@ public sealed partial class DisplayTabViewModel : GeneralSettingsTabViewModel, I
         Func<IReadOnlyList<CustomColumnDefinition>>? loadCustomColumns = null,
         Action<EventHandler>? subscribeCustomColumnsChanged = null,
         Action<EventHandler>? unsubscribeCustomColumnsChanged = null,
-        Action<string>? applyFont = null)
+        Action<string>? applyFont = null,
+        TargetPageState? targetPage = null)
         : base(loadGeneral, mutateGeneral, post, logger, subscribeGeneralChanged, unsubscribeGeneralChanged)
     {
         _loadDisplay = loadDisplay;
@@ -213,6 +221,8 @@ public sealed partial class DisplayTabViewModel : GeneralSettingsTabViewModel, I
         _loadCustomColumns = loadCustomColumns;
         _unsubscribeDisplayChanged = unsubscribeDisplayChanged;
         _unsubscribeCustomColumnsChanged = unsubscribeCustomColumnsChanged;
+        _targetPage = targetPage ?? new TargetPageState();
+        _targetPage.GradeAxesChanged += OnGradeAxesChanged;
 
         Themes = [.. availableThemes().Select(id => new ThemeOption(id, ThemeManager.LabelFor(id)))];
 
@@ -400,11 +410,61 @@ public sealed partial class DisplayTabViewModel : GeneralSettingsTabViewModel, I
         SelectedPageSize = PageSizeOptions.Single(option => option.Size == normalized);
     }
 
+    // ---- the default grade axes (Defaults card) -----------------------------------------------
+    //
+    // Which of the three axes feed a frame's row score on a night that has no selection of its
+    // own. Projections of the holder the target page reads, so a box ticked here re-scores an
+    // open frame table at once and saves immediately, like the rest of the card.
+
+    private readonly TargetPageState _targetPage;
+
+    /// <summary>The star count box. One way: <see cref="ToggleDefaultGradeAxisCommand"/> writes.
+    /// </summary>
+    public bool GradeByStars => _targetPage.DefaultGradeAxes.HasFlag(GradeAxes.Stars);
+
+    public bool GradeByHfr => _targetPage.DefaultGradeAxes.HasFlag(GradeAxes.Hfr);
+
+    public bool GradeByEccentricity => _targetPage.DefaultGradeAxes.HasFlag(GradeAxes.Eccentricity);
+
+    /// <summary>False when star count is the only axis left. The box is disabled rather than the
+    /// click refused: a box flips its own check before its command runs, and a one-way binding
+    /// whose source did not change does not push the old value back.</summary>
+    public bool CanToggleGradeByStars => _targetPage.DefaultGradeAxes != GradeAxes.Stars;
+
+    public bool CanToggleGradeByHfr => _targetPage.DefaultGradeAxes != GradeAxes.Hfr;
+
+    public bool CanToggleGradeByEccentricity => _targetPage.DefaultGradeAxes != GradeAxes.Eccentricity;
+
+    /// <summary>Adds or removes one axis of the default selection. Removing the only axis left
+    /// does nothing.</summary>
+    [RelayCommand]
+    private void ToggleDefaultGradeAxis(GradeAxes axis)
+    {
+        var next = _targetPage.DefaultGradeAxes ^ (axis & GradeAxes.All);
+        if (next != GradeAxes.None)
+        {
+            _targetPage.DefaultGradeAxes = next;
+        }
+    }
+
+    // Raised by the holder for a night's selection as well as for the default; re-reading six
+    // booleans that did not move raises nothing a binding acts on.
+    private void OnGradeAxesChanged()
+    {
+        OnPropertyChanged(nameof(GradeByStars));
+        OnPropertyChanged(nameof(GradeByHfr));
+        OnPropertyChanged(nameof(GradeByEccentricity));
+        OnPropertyChanged(nameof(CanToggleGradeByStars));
+        OnPropertyChanged(nameof(CanToggleGradeByHfr));
+        OnPropertyChanged(nameof(CanToggleGradeByEccentricity));
+    }
+
     /// <inheritdoc />
     protected override void DisposeCore()
     {
         _unsubscribeDisplayChanged?.Invoke(OnDisplayChanged);
         _unsubscribeCustomColumnsChanged?.Invoke(OnCustomColumnsChanged);
+        _targetPage.GradeAxesChanged -= OnGradeAxesChanged;
         DashboardColumns?.Dispose();
         FramesColumns.Dispose();
         LedgerColumns.Dispose();

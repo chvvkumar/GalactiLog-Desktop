@@ -286,6 +286,60 @@ public class SettingsPreferenceTabViewTests
     }
 
     [AvaloniaFact]
+    public async Task DisplayTabView_TheDefaultsCard_HoldsTheGradeAxes_AndAClickTogglesOne_DownToTheLast()
+    {
+        // Red if the Defaults card misses an axis, a click does not reach the default, or the
+        // last checked box can be clicked off, which would leave it reading unchecked over a
+        // score that still uses it.
+        using var tab = await NewDisplayAsync();
+        var view = new DisplayTabView { DataContext = tab };
+        var window = Show(view);
+
+        // A real press through the window, so a disabled box refuses it as it does for a user.
+        void Press(CheckBox box)
+        {
+            box.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            TestSupport.TargetPartHost.Click(window, box);
+        }
+
+        var stars = view.GetControl<CheckBox>("DefaultGradeByStars");
+        var hfr = view.GetControl<CheckBox>("DefaultGradeByHfr");
+        var eccentricity = view.GetControl<CheckBox>("DefaultGradeByEccentricity");
+        var card = view.GetControl<Border>("DefaultsSection");
+
+        Assert.Equal(["Star count", "HFR", "Eccentricity"], new[] { stars, hfr, eccentricity }.Select(box => box.Content as string));
+        Assert.All(new[] { stars, hfr, eccentricity }, box =>
+        {
+            Assert.Contains(card, box.GetVisualAncestors());
+            Assert.True(box.IsEffectivelyVisible && box.IsEffectivelyEnabled, $"{box.Name} is hidden or disabled");
+            Assert.True(box.IsChecked);
+        });
+        Assert.Contains("Score frames by", VisibleTexts(view));
+
+        Press(stars);
+
+        Assert.False(tab.GradeByStars);
+        Assert.Equal((false, true, true), (stars.IsChecked, hfr.IsChecked, eccentricity.IsChecked));
+
+        Press(hfr);
+
+        Assert.Equal((false, false, true), (stars.IsChecked, hfr.IsChecked, eccentricity.IsChecked));
+        Assert.False(eccentricity.IsEffectivelyEnabled, "the last checked axis can still be clicked off");
+        Assert.True(stars.IsEffectivelyEnabled && hfr.IsEffectivelyEnabled);
+
+        Press(eccentricity);
+
+        Assert.True(eccentricity.IsChecked, "a click on the disabled last axis unchecked its box");
+        Assert.True(tab.GradeByEccentricity);
+
+        Press(stars);
+
+        Assert.Equal((true, false, true), (stars.IsChecked, hfr.IsChecked, eccentricity.IsChecked));
+        Assert.True(eccentricity.IsEffectivelyEnabled, "the box stays disabled once another axis is back");
+    }
+
+    [AvaloniaFact]
     public async Task StorageTabView_Constructs_AndRendersTheThreeSpecNotes()
     {
         using var tab = await NewStorageAsync();

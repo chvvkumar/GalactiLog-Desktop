@@ -4,6 +4,9 @@
     <!-- The disclosure chevron shared by the night header and the current layout. -->
     <StreamGeometry x:Key="IconChevronDown">M3,6 L8,11 L13,6</StreamGeometry>
 
+    <!-- The frames toolbar's Grade by glyph on the 16 px grid: three levels, one knob each. -->
+    <StreamGeometry x:Key="IconGradeAxes">M2,4 h2 M7,4 h7 M4,2.5 v3 h3 v-3 z M2,8 h7 M12,8 h2 M9,6.5 v3 h3 v-3 z M2,12 h4 M9,12 h5 M6,10.5 v3 h3 v-3 z</StreamGeometry>
+
     <!-- One filter swatch row, keyed once (phase review P2-3). The header's log line renders it.
          The Brush is a filter's own configured colour and is the one value on this page that is
          user data rather than a theme token. -->
