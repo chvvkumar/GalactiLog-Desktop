@@ -611,6 +611,49 @@ public class SettingsStoreTests
         Assert.Equal(7, display.ExtensionData!["a_later_phases_key"].GetInt32());
     }
 
+    [Theory]
+    [InlineData("5")]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("[\"hfr\"]")]
+    [InlineData("{\"hfr\":true}")]
+    public void GetDisplay_GradeAxesOfTheWrongKind_CostsThatKeyAlone(string stored)
+    {
+        // A hand-edited grade_axes that is not a string reads as the default, all three axes,
+        // and takes neither its neighbours in target_page nor the rest of the document with it.
+        var (store, db) = CreateStore();
+        using var _ = db;
+        SeedDisplayDocument(
+            db,
+            DisplayDocumentWith(
+                "target_page",
+                "{\"frame_list_mode\":\"bad\",\"grade_axes\":" + stored + ",\"grading_baseline\":\"rig\"}"));
+
+        var display = store.GetDisplay();
+
+        Assert.Equal("stars,hfr,eccentricity", display.TargetPage.GradeAxes);
+        Assert.Equal("bad", display.TargetPage.FrameListMode);
+        Assert.Equal("rig", display.TargetPage.GradingBaseline);
+        Assert.Equal(["name"], display.ColumnsFor(DisplaySettings.DashboardTableId));
+        Assert.False(display.Dashboard.FilterPanelExpanded);
+        Assert.Equal(7, display.ExtensionData!["a_later_phases_key"].GetInt32());
+    }
+
+    [Fact]
+    public void SaveDisplay_RoundTripsGradeAxes()
+    {
+        var (store, db) = CreateStore();
+        using var _ = db;
+
+        store.SaveDisplay(store.GetDisplay() with
+        {
+            TargetPage = store.GetDisplay().TargetPage with { GradeAxes = "hfr,eccentricity" },
+        });
+
+        Assert.Equal("hfr,eccentricity", store.GetDisplay().TargetPage.GradeAxes);
+        Assert.Contains("\"grade_axes\":\"hfr,eccentricity\"", StoredDisplayDocument(db), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void GetDisplay_AKeyInsideAMember_CostsThatKeyAlone()
     {

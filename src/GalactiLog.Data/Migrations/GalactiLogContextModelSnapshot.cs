@@ -1454,6 +1454,38 @@ namespace GalactiLog.Data.Migrations
                     b.ToTable("scan_runs");
                 });
 
+            modelBuilder.Entity("GalactiLog.Data.Entities.SessionGradeAxes", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Axes")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("axes");
+
+                    b.Property<DateOnly>("SessionDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("session_date");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("target_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TargetId", "SessionDate")
+                        .IsUnique();
+
+                    b.ToTable("session_grade_axes");
+                });
+
             modelBuilder.Entity("GalactiLog.Data.Entities.SessionNote", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1846,6 +1878,15 @@ namespace GalactiLog.Data.Migrations
                     b.HasOne("GalactiLog.Data.Entities.Phd2Log", null)
                         .WithMany()
                         .HasForeignKey("LogId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GalactiLog.Data.Entities.SessionGradeAxes", b =>
+                {
+                    b.HasOne("GalactiLog.Data.Entities.Target", null)
+                        .WithMany()
+                        .HasForeignKey("TargetId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

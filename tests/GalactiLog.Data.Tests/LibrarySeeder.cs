@@ -252,6 +252,26 @@ public static class LibrarySeeder
         return candidate;
     }
 
+    /// <summary>Inserts one <c>session_grade_axes</c> row and returns it. Unique on
+    /// (target_id, session_date), like a session note.</summary>
+    public static SessionGradeAxes AddSessionGradeAxes(
+        string connectionString, Guid targetId, DateOnly sessionDate, string axes)
+    {
+        var row = new SessionGradeAxes
+        {
+            Id = Guid.NewGuid(),
+            TargetId = targetId,
+            SessionDate = sessionDate,
+            Axes = axes,
+            UpdatedAt = DateTime.UtcNow,
+        };
+
+        using var context = new GalactiLogContext(GalactiLogContextOptions.Create(connectionString, tracking: true));
+        context.SessionGradeAxes.Add(row);
+        context.SaveChanges();
+        return row;
+    }
+
     /// <summary>Inserts one <c>session_notes</c> row and returns it, so a merge test can seed a
     /// colliding date in one line. Unique on (target_id, session_date) per spec 5.9.</summary>
     public static SessionNote AddSessionNote(
