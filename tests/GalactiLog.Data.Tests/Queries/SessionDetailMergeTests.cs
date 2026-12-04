@@ -1,4 +1,5 @@
 using GalactiLog.Core.Aliases;
+using GalactiLog.Core.Metrics;
 using GalactiLog.Data.Entities;
 using GalactiLog.Data.Queries;
 using GalactiLog.Data.Repositories;
@@ -472,6 +473,60 @@ public class SessionDetailMergeTests
         var merged = SessionDetailMerge.Merge([first, library.Detail(target, Night2)]);
 
         Assert.Null(merged.Notes);
+    }
+
+    // ---- grade axes ----------------------------------------------------------------------
+
+    [Fact]
+    public void Merge_GradeAxesByNight_IsTheUnionOfTheMembersEntries()
+    {
+        // Red if the merged detail drops a member's selection, or gives it to another night:
+        // a merged card grades each row by its own night's axes.
+        using var library = Library.Empty();
+        var target = library.AddTarget("Axes");
+        library.AddNight(target, Night1, Frame(0));
+        library.AddNight(target, Night2, Frame(0));
+        library.AddNight(target, Night3, Frame(0));
+        LibrarySeeder.AddSessionGradeAxes(library.ConnectionString, target, Night1, "hfr");
+        LibrarySeeder.AddSessionGradeAxes(library.ConnectionString, target, Night3, "stars,eccentricity");
+
+        var merged = SessionDetailMerge.Merge(
+            [library.Detail(target, Night1), library.Detail(target, Night2), library.Detail(target, Night3)]);
+
+        Assert.Equal(2, merged.GradeAxesByNight.Count);
+        Assert.Equal(GradeAxes.Hfr, merged.GradeAxesByNight[Night1]);
+        Assert.Equal(GradeAxes.Stars | GradeAxes.Eccentricity, merged.GradeAxesByNight[Night3]);
+        Assert.False(merged.GradeAxesByNight.ContainsKey(Night2));
+    }
+
+    [Fact]
+    public void FrameNights_NameEachFramesOwnNight_IndexForIndex()
+    {
+        // Red if a merged detail's frames are all given the first night, which would grade the
+        // second night's rows by the first night's axes.
+        using var library = Library.Empty();
+        var (first, second) = TwoNights(library);
+
+        Assert.Equal([Night1, Night1, Night1], first.FrameNights());
+
+        var merged = SessionDetailMerge.Merge([first, second]);
+        Assert.Equal([Night1, Night1, Night1, Night2, Night2, Night2], merged.FrameNights());
+        Assert.Equal(merged.Frames.Count, merged.FrameNights().Count);
+
+        // A single night whose frames were restated without its span still names its own date
+        // for every frame.
+        var restated = first with { Frames = merged.Frames };
+        Assert.Equal(6, restated.FrameNights().Count);
+        Assert.All(restated.FrameNights(), night => Assert.Equal(Night1, night));
+    }
+
+    [Fact]
+    public void Merge_GradeAxesByNight_IsEmptyWhenNoMemberHasOne()
+    {
+        using var library = Library.Empty();
+        var (first, second) = TwoNights(library);
+
+        Assert.Empty(SessionDetailMerge.Merge([first, second]).GradeAxesByNight);
     }
 
     // ---- the list of one ---------------------------------------------------------------

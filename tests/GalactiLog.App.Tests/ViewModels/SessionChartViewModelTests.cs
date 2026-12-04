@@ -129,8 +129,9 @@ public class SessionChartViewModelTests
 
     // ---- Phase 25 R6: the chart on a merged card. ----------------------------------------------
     //
-    // Three frames on 2025-12-07 from 21:00 and two on 2025-12-09 from 22:00, each night one hour
-    // of domain, so the stitched boundary sits at one half and carries "12-09".
+    // Three frames on 2025-12-07 from 21:00 to 21:10 and two on 2025-12-09 from 22:00 to 22:05,
+    // each with the least margin of a minute either side: 12 and 7 minutes of domain, so the
+    // stitched boundary sits at twelve nineteenths and carries "12-09".
 
     private static FrameRow On(int day, int minute, double hfr)
         => Frame(0, hfr: hfr) with { CaptureDate = new DateTime(2025, 12, day, day == 7 ? 21 : 22, minute, 0, DateTimeKind.Utc) };
@@ -167,8 +168,8 @@ public class SessionChartViewModelTests
         Assert.Equal([2.0d, 2.1d, 2.2d, null, 2.3d, 2.4d], Values(chart, 0));
 
         var boundary = Assert.Single(chart.Sections, section => section.Label == "12-09");
-        Assert.Equal(0.5d, boundary.Xi!.Value, 9);
-        Assert.Equal(0.5d, boundary.Xj!.Value, 9);
+        Assert.Equal(12d / 19d, boundary.Xi!.Value, 9);
+        Assert.Equal(12d / 19d, boundary.Xj!.Value, 9);
         Assert.IsType<LiveChartsCore.SkiaSharpView.Painting.Effects.DashEffect>(Assert.IsType<SolidColorPaint>(boundary.Stroke).PathEffect);
         Assert.NotNull(boundary.LabelPaint);
 

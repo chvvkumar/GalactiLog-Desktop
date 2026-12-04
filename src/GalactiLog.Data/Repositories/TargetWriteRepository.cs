@@ -242,6 +242,50 @@ public sealed class TargetWriteRepository(
     }
 
     /// <summary>
+    /// Upserts the <c>session_grade_axes</c> row for (target, date) and stamps <c>updated_at</c>;
+    /// null or blank text deletes the row, which returns the night to the default selection.
+    /// Unique on (target_id, session_date), so the upsert is a find-then-insert-or-update inside
+    /// one <c>SaveChanges</c>, the shape <see cref="SaveSessionNotes"/> has.
+    /// </summary>
+    /// <param name="axes">The selection in <c>GradeAxesText</c>'s stored form, or null for none.</param>
+    public void SaveSessionGradeAxes(Guid targetId, DateOnly sessionDate, string? axes)
+    {
+        using var context = Open();
+        var existing = context.SessionGradeAxes
+            .SingleOrDefault(row => row.TargetId == targetId && row.SessionDate == sessionDate);
+
+        if (string.IsNullOrWhiteSpace(axes))
+        {
+            if (existing is not null)
+            {
+                context.SessionGradeAxes.Remove(existing);
+                context.SaveChanges();
+            }
+
+            return;
+        }
+
+        if (existing is null)
+        {
+            context.SessionGradeAxes.Add(new SessionGradeAxes
+            {
+                Id = Guid.NewGuid(),
+                TargetId = targetId,
+                SessionDate = sessionDate,
+                Axes = axes,
+                UpdatedAt = DateTime.UtcNow,
+            });
+        }
+        else
+        {
+            existing.Axes = axes;
+            existing.UpdatedAt = DateTime.UtcNow;
+        }
+
+        context.SaveChanges();
+    }
+
+    /// <summary>
     /// Upserts the <c>session_notes</c> row for (target, date) and stamps <c>updated_at</c>; null
     /// or blank text deletes the row, which is what keeps the notes indicator honest and is a
     /// database delete, never a file one. Unique on (target_id, session_date) per spec 5.9, so

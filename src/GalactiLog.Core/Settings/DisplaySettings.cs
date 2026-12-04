@@ -43,6 +43,11 @@ public sealed record TargetPageSettings
     /// <summary>Good mode only: whether frames the grading left ungraded join the list.</summary>
     [JsonPropertyName("frame_list_include_unmeasured")] public bool FrameListIncludeUnmeasured { get; init; } = true;
 
+    /// <summary>The axes that feed a frame's row score by default, a comma-separated list of
+    /// <c>stars</c>, <c>hfr</c> and <c>eccentricity</c>. A night can carry its own selection; this
+    /// is what a night without one grades by. A value naming no axis reads as all three.</summary>
+    [JsonPropertyName("grade_axes")] public string GradeAxes { get; init; } = "stars,hfr,eccentricity";
+
     /// <summary>Per layout state, keyed by the layout registry's key.</summary>
     [JsonPropertyName("layouts")] public Dictionary<string, TargetLayoutState> Layouts { get; init; } = new();
 
@@ -57,6 +62,7 @@ public sealed record TargetPageSettings
             && FrameListFormat == other.FrameListFormat
             && FrameListMode == other.FrameListMode
             && FrameListIncludeUnmeasured == other.FrameListIncludeUnmeasured
+            && GradeAxes == other.GradeAxes
             && Layouts.Count == other.Layouts.Count
             && Layouts.All(entry => other.Layouts.TryGetValue(entry.Key, out var theirs) && Equals(entry.Value, theirs))
             && Equals(ExtensionData, other.ExtensionData);
@@ -68,6 +74,7 @@ public sealed record TargetPageSettings
         hash.Add(FrameListFormat);
         hash.Add(FrameListMode);
         hash.Add(FrameListIncludeUnmeasured);
+        hash.Add(GradeAxes);
         hash.Add(Layouts.Count);
         return hash.ToHashCode();
     }
@@ -91,6 +98,10 @@ public sealed record TargetLayoutState
 
     /// <summary>The Session metrics section's disclosure; null is open.</summary>
     [JsonPropertyName("night_metrics_open")] public bool? NightMetricsOpen { get; init; }
+
+    /// <summary>The night lane's disclosure, the card holding the session chart and the timeline;
+    /// null is open, false leaves the card's header line alone.</summary>
+    [JsonPropertyName("lane_open")] public bool? LaneOpen { get; init; }
 
     /// <summary>The retired Session notes section's disclosure. No longer read: the notes are in
     /// the Details drawer since the night pane round; kept so a stored document round-trips.</summary>

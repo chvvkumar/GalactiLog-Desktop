@@ -818,6 +818,27 @@
   <Style Selector="ToggleButton.metric:checked:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource ColorAccentFill25}" />
   </Style>
+  <!-- The compact chart pill, for a pill row that is a card's one header line (the night lane):
+       the same pill four pixels shorter and four narrower. -->
+  <Style Selector="ToggleButton.metric.compact">
+    <Setter Property="Padding" Value="6,1" />
+    <Setter Property="MinHeight" Value="22" />
+  </Style>
+  <!-- The chevron as a toggle, for a disclosure whose state is the control's own (the night
+       lane's fold). Button.chevron's shape at the compact pill's height: no outline, and no
+       checked fill, since the glyph it carries turns to show the state. -->
+  <Style Selector="ToggleButton.chevron">
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="Foreground" Value="{DynamicResource ColorTextTertiary}" />
+  </Style>
+  <Style Selector="ToggleButton.chevron:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ToggleButton.chevron:pointerover /template/ ContentPresenter, ToggleButton.chevron:checked:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ColorBgHover}" />
+  </Style>
 
   <!-- The tab strip (spec 14.5), for navigation inside a page: the Analysis tabs, the target page's
        modes. Before it a tab was Button.sm page, the pager's class, so a strip of tabs read as a
@@ -1097,6 +1118,11 @@
   </Style>
   <Style Selector="Button:pointerover Path.icon-glyph">
     <Setter Property="Stroke" Value="{DynamicResource ColorTextPrimary}" />
+  </Style>
+  <!-- A glyph inside an accent button takes the button's ink, at rest and under the pointer.
+       After the two glyph rules above, which it has to win over. -->
+  <Style Selector="Button.accent Path.icon-glyph, Button.accent:pointerover Path.icon-glyph">
+    <Setter Property="Stroke" Value="{DynamicResource ColorAccent}" />
   </Style>
   <Style Selector="TextBlock.help-paragraph">
     <Setter Property="Foreground" Value="{DynamicResource ColorTextSecondary}" />

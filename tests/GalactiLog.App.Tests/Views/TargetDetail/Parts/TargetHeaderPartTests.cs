@@ -134,29 +134,175 @@ public class TargetHeaderPartTests
     public void TargetDetailView_LogLine_CarriesBothSpecDisclosures()
     {
         // Spec 12.4 asks for the count of frames excluded for lack of a plate scale and for the
-        // eccentricity pool's source and excluded count. Both survive the redesign, joined into
-        // the log line's tertiary sentence.
+        // eccentricity pool's source and excluded count. Both survive as one tertiary sentence,
+        // which the facts line's disclosure button carries on its tooltip and in its flyout.
         using var harness = Factory.Create().Settle();
         var view = new TargetHeaderPart { DataContext = harness.ViewModel };
         Show(view);
 
-        var disclosure = view.Named<TextBlock>("LogLineDisclosure");
-        Assert.True(disclosure.IsVisible);
-        Assert.Contains("23 frames without a plate scale", disclosure.Text);
-        Assert.Contains("measured by header", disclosure.Text);
+        var button = view.Named<Button>("DisclosureButton");
+        Assert.True(button.IsEffectivelyVisible);
+        var tip = Assert.IsType<string>(ToolTip.GetTip(button));
+        Assert.Contains("23 frames without a plate scale", tip);
+        Assert.Contains("measured by header", tip);
 
-        // The four stat tiles, each a figure over its caption, and the equipment under them.
-        var texts = VisibleTexts(view);
-        Assert.Contains("12.4 h", texts);
-        Assert.Contains("Integration", texts);
-        Assert.Contains("Nights", texts);
-        Assert.Contains("Light frames", texts);
-        Assert.Contains("Date span", texts);
-        Assert.Contains("on ASI2600MM, RC8.", texts);
-        Assert.Equal(
-            4,
-            view.Named<StackPanel>("StatTiles").Children.OfType<Border>().Count(border => border.Classes.Contains("panel")));
+        Assert.NotNull(button.Flyout);
+        button.Flyout!.ShowAt(button);
+        Dispatcher.UIThread.RunJobs();
+
+        var disclosure = view.Named<TextBlock>("LogLineDisclosure");
+        Assert.True(disclosure.IsEffectivelyVisible, "the flyout did not draw the disclosure sentence");
+        Assert.Equal(tip, disclosure.Text);
+        Assert.Equal(TextWrapping.Wrap, disclosure.TextWrapping);
+        button.Flyout.Hide();
+
+        // The four facts, each a figure beside its word, and the equipment after them.
+        Assert.Equal(["12.4 h", "integration"], FactTexts(view, "IntegrationFact"));
+        Assert.Equal(["2", "nights"], FactTexts(view, "NightsFact"));
+        Assert.Equal(["148", "light frames"], FactTexts(view, "FramesFact"));
+        var span = view.Named<StackPanel>("DateSpanFact");
+        Assert.Equal([harness.ViewModel.Totals!.DateSpanTileText], FactTexts(view, "DateSpanFact"));
+        Assert.Contains(" to ", harness.ViewModel.Totals.DateSpanTileText);
+        Assert.Equal("Date span", ToolTip.GetTip(span));
+        Assert.Contains("on ASI2600MM, RC8.", VisibleTexts(view));
     }
+
+    // A failure is a page with nothing to disclose still drawing the button, which would open an
+    // empty flyout.
+    [AvaloniaFact]
+    public void TheDisclosureButton_IsAbsent_WithNothingToDisclose()
+    {
+        using var harness = With(Factory.PopulatedTotals(hfrArcsecExcluded: 0, eccentricityExcluded: 0, eccentricitySource: null));
+        Assert.False(
+            harness.ViewModel.Totals!.HasLogLineDisclosure,
+            "the fixture still discloses something, so this case cannot fail");
+        var view = new TargetHeaderPart { DataContext = harness.ViewModel };
+        Show(view);
+
+        Assert.False(view.Named<Button>("DisclosureButton").IsVisible);
+    }
+
+    // A failure is "1 nights" or "1 light frames" on a target shot once.
+    [AvaloniaFact]
+    public void TheFactsLine_AgreesItsWordsWithACountOfOne()
+    {
+        using var harness = With(Factory.PopulatedTotals() with { SessionCount = 1, FrameCount = 1 });
+        var view = new TargetHeaderPart { DataContext = harness.ViewModel };
+        Show(view);
+
+        Assert.Equal(["1", "night"], FactTexts(view, "NightsFact"));
+        Assert.Equal(["1", "light frame"], FactTexts(view, "FramesFact"));
+    }
+
+    // The figure is what the eye looks for, so it takes the primary ink and its word the
+    // secondary; a failure is a figure tinted with a metric colour or a word as loud as its figure.
+    [AvaloniaFact]
+    public void TheFactsLine_DrawsFiguresInThePrimaryInk_AndTheirWordsInTheSecondary()
+    {
+        using var harness = Factory.Create().Settle();
+        var view = new TargetHeaderPart { DataContext = harness.ViewModel };
+        Show(view);
+
+        var primary = TokenColor(view, "ColorTextPrimary");
+        var secondary = TokenColor(view, "ColorTextSecondary");
+        Assert.NotEqual(primary, secondary);
+        foreach (var name in new[] { "IntegrationFact", "NightsFact", "FramesFact" })
+        {
+            var blocks = view.Named<StackPanel>(name).Children.OfType<TextBlock>().ToList();
+            Assert.Equal(2, blocks.Count);
+            Assert.Equal(primary, Assert.IsAssignableFrom<ISolidColorBrush>(blocks[0].Foreground).Color);
+            Assert.Equal(secondary, Assert.IsAssignableFrom<ISolidColorBrush>(blocks[1].Foreground).Color);
+            Assert.Equal(blocks[0].FontSize, blocks[1].FontSize);
+        }
+
+        var date = view.Named<StackPanel>("DateSpanFact").Children.OfType<TextBlock>().Single();
+        Assert.Equal(primary, Assert.IsAssignableFrom<ISolidColorBrush>(date.Foreground).Color);
+    }
+
+    // The header is the title line and one facts line: every pixel more is taken from the frame
+    // table below it. A failure is the totals back in cards, the facts on more than one line at a
+    // width that fits them, or the absent status lines still charging a gap.
+    [AvaloniaFact]
+    public void TheHeader_AtAWideWidth_IsTheTitleLineAndOneFactsLine()
+    {
+        using var harness = With(Factory.PopulatedTotals() with
+        {
+            FiltersUsed = ["L", "R", "G", "B"],
+            IntegrationSecondsByFilter = new Dictionary<string, double>
+            {
+                ["L"] = 7_200d,
+                ["R"] = 3_600d,
+                ["G"] = 3_600d,
+                ["B"] = 3_600d,
+            },
+        });
+        var view = new TargetHeaderPart { DataContext = harness.ViewModel, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Show(view, width: 1400, height: 900);
+
+        var line = view.Named<WrapPanel>("LogLine");
+        var children = line.Children.Where(child => child.IsEffectivelyVisible).ToList();
+        Assert.Equal(7, children.Count);
+
+        // One line: the panel is as tall as its tallest child, which is a filter chip, and no
+        // taller.
+        var tallest = children.Max(child => child.Bounds.Height);
+        Assert.Equal(view.Named<ItemsControl>("FilterChips").Bounds.Height, tallest);
+        Assert.Equal(tallest, line.Bounds.Height);
+        Assert.Equal(0d, view.Named<StackPanel>("StatusLines").Bounds.Height);
+        Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), border => border.Classes.Contains("panel"));
+
+        // The whole header: the title line at its buttons' height, the 4 pixel step, the facts
+        // line. The harness's stub face is shorter than the shipped one, so the sum is asserted
+        // rather than a pixel figure; the ceiling is the 64 pixels the header may take.
+        var titleLine = view.Named<Button>("DetailsButton").Bounds.Height;
+        Assert.Equal(titleLine + 4d + tallest, view.Bounds.Height);
+        Assert.True(view.Bounds.Height <= 64d, $"the header is {view.Bounds.Height} px tall");
+    }
+
+    // A failure is a fact trimmed or drawn past the edge on a narrow window rather than moved to
+    // the next line whole.
+    [AvaloniaFact]
+    public void TheFactsLine_OnANarrowWindow_WrapsWholeFactsInsideTheHeader()
+    {
+        using var harness = With(Factory.PopulatedTotals() with
+        {
+            FiltersUsed = ["L", "R", "G", "B", "Ha", "OIII", "SII"],
+            IntegrationSecondsByFilter = new Dictionary<string, double>
+            {
+                ["L"] = 7_200d,
+                ["R"] = 3_600d,
+                ["G"] = 3_600d,
+                ["B"] = 3_600d,
+                ["Ha"] = 3_600d,
+                ["OIII"] = 3_600d,
+                ["SII"] = 3_600d,
+            },
+        });
+        var view = new TargetHeaderPart { DataContext = harness.ViewModel, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Show(view, width: 420, height: 600);
+
+        var line = view.Named<WrapPanel>("LogLine");
+        var children = line.Children.Where(child => child.IsEffectivelyVisible).ToList();
+        Assert.True(
+            children.Select(child => child.Bounds.Y).Distinct().Count() > 1,
+            "the facts line did not wrap, so this case cannot fail");
+        Assert.All(children, child =>
+        {
+            Assert.True(child.Bounds.Width > 0d);
+            Assert.True(
+                child.Bounds.Right <= line.Bounds.Width + 0.5d,
+                $"{child.Name} ends at {child.Bounds.Right} in a line {line.Bounds.Width} wide");
+        });
+
+        // Every chip is drawn whole inside the chips' own extent.
+        var chips = view.Named<ItemsControl>("FilterChips");
+        var drawn = chips.GetVisualDescendants().OfType<GalactiLog.App.Controls.FilterChip>().ToList();
+        Assert.Equal(7, drawn.Count);
+        Assert.All(drawn, chip => Assert.True(chip.Bounds.Right <= chips.Bounds.Width + 0.5d));
+    }
+
+    private static List<string> FactTexts(Control view, string name)
+        => [.. view.Named<StackPanel>(name).Children.OfType<TextBlock>().Select(block => block.Text ?? "")];
 
     [AvaloniaFact]
     public void AstroBinCsvResultLine_IsHidden_UntilTheViewModelSetsIt()

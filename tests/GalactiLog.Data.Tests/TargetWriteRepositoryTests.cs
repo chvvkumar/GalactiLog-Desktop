@@ -102,6 +102,94 @@ public class TargetWriteRepositoryTests : IDisposable
         Assert.Null(Read(id).Notes);
     }
 
+    // ---- a night's own grade axes ----------------------------------------------------------
+
+    private List<SessionGradeAxes> ReadGradeAxes(Guid targetId)
+    {
+        using var context = Open();
+        return [.. context.SessionGradeAxes.Where(row => row.TargetId == targetId)];
+    }
+
+    [Fact]
+    public void SaveSessionGradeAxes_InsertsThenUpdates_TheSameRow()
+    {
+        var id = AddTarget("M 31");
+        var date = new DateOnly(2025, 12, 7);
+
+        _repository.SaveSessionGradeAxes(id, date, "hfr,eccentricity");
+        var inserted = Assert.Single(ReadGradeAxes(id));
+        _repository.SaveSessionGradeAxes(id, date, "stars");
+
+        // Unique on (target_id, session_date): the upsert must not insert a second row for the
+        // same night.
+        var row = Assert.Single(ReadGradeAxes(id));
+        Assert.Equal(inserted.Id, row.Id);
+        Assert.Equal("stars", row.Axes);
+        Assert.Equal(date, row.SessionDate);
+        Assert.True(row.UpdatedAt >= inserted.UpdatedAt);
+    }
+
+    [Fact]
+    public void SaveSessionGradeAxes_KeepsEachNightsRowApart()
+    {
+        var id = AddTarget("M 31");
+        var other = AddTarget("M 33");
+
+        _repository.SaveSessionGradeAxes(id, new DateOnly(2025, 12, 7), "hfr");
+        _repository.SaveSessionGradeAxes(id, new DateOnly(2025, 12, 8), "stars");
+        _repository.SaveSessionGradeAxes(other, new DateOnly(2025, 12, 7), "eccentricity");
+
+        Assert.Equal(
+            ["hfr", "stars"],
+            ReadGradeAxes(id).OrderBy(row => row.SessionDate).Select(row => row.Axes));
+        Assert.Equal("eccentricity", Assert.Single(ReadGradeAxes(other)).Axes);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void SaveSessionGradeAxes_Blank_DeletesTheRow_AndOnlyThatNights(string? blank)
+    {
+        // Null is "use the default": the night's row goes, which is what makes a row's existence
+        // mean the night has a selection of its own.
+        var id = AddTarget("M 31");
+        var date = new DateOnly(2025, 12, 7);
+        _repository.SaveSessionGradeAxes(id, date, "hfr");
+        _repository.SaveSessionGradeAxes(id, date.AddDays(1), "stars");
+
+        _repository.SaveSessionGradeAxes(id, date, blank);
+
+        var left = Assert.Single(ReadGradeAxes(id));
+        Assert.Equal(date.AddDays(1), left.SessionDate);
+    }
+
+    [Fact]
+    public void SaveSessionGradeAxes_Blank_WithNoRow_IsANoOp()
+    {
+        var id = AddTarget("M 31");
+
+        _repository.SaveSessionGradeAxes(id, new DateOnly(2025, 12, 7), null);
+
+        Assert.Empty(ReadGradeAxes(id));
+    }
+
+    [Fact]
+    public void SaveSessionGradeAxes_GoesWithItsTarget()
+    {
+        // The cascade the migration declares: a deleted target leaves no selection behind.
+        var id = AddTarget("M 31");
+        _repository.SaveSessionGradeAxes(id, new DateOnly(2025, 12, 7), "hfr");
+
+        using (var context = Open())
+        {
+            context.Targets.Remove(context.Targets.Single(row => row.Id == id));
+            context.SaveChanges();
+        }
+
+        Assert.Empty(ReadGradeAxes(id));
+    }
+
     [Fact]
     public void SaveSessionNotes_InsertsThenUpdates_TheSameRow()
     {

@@ -33,6 +33,12 @@ jobs:
         shell: cmd
         run: echo C:\Program Files\Git\bin>>%GITHUB_PATH%
 
+      # The release-notes and prune steps call gh. A runner started from a session whose PATH
+      # predates the GitHub CLI install does not find it, so the path is stated here.
+      - name: Put the GitHub CLI on the path
+        shell: cmd
+        run: echo C:\Program Files\GitHub CLI>>%GITHUB_PATH%
+
       - name: Fetch tags
         shell: bash
         run: git fetch --tags --force

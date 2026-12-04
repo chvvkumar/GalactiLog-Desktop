@@ -67,7 +67,8 @@ public sealed class DatabaseReset(
     /// Dependency order, children first. <c>activity_events</c> is self-referencing through
     /// <c>parent_id</c>, so it goes first as a whole table rather than relying on the cascade to
     /// order it. <c>merge_manifests</c> and <c>merge_candidates</c> reference <c>targets</c>;
-    /// <c>session_notes</c> and <c>target_catalog_memberships</c> reference <c>targets</c>;
+    /// <c>session_notes</c>, <c>session_grade_axes</c> and <c>target_catalog_memberships</c>
+    /// reference <c>targets</c>;
     /// <c>images</c> references <c>targets</c>; <c>targets</c>, <c>scan_runs</c> and
     /// <c>catalog_cache</c> reference nothing.
     /// <para>
@@ -105,6 +106,8 @@ public sealed class DatabaseReset(
         "merge_manifests",
         "merge_candidates",
         "session_notes",
+        // A night's own grade axes are keyed to a target and a night like its note, and go with it.
+        "session_grade_axes",
         "target_catalog_memberships",
         "images",
         // Spec 5.21: the calibration frames a scan skipped. Scan output like `images`, so a reset

@@ -12,9 +12,10 @@ using GalactiLog.App.Views.TargetDetail.Parts;
 namespace GalactiLog.App.Views.TargetDetail.Layouts;
 
 /// <summary>The handle on the nights sidebar's right edge, the shape of <see cref="LanesHandle"/>
-/// turned sideways. A drag or Left and Right set the width live between the stop and open
-/// (<see cref="LedgerColumn"/>) and store it on release; a width at the stop stores collapsed and
-/// keeps the last open width for the chevron, a width at open stores fully open.</summary>
+/// turned sideways. A drag or Left and Right set the width live between the stop, where the list
+/// is its rail, and open (<see cref="LedgerColumn"/>) and store it on release; a width at the stop
+/// stores collapsed and keeps the last open width for the chevron, a width at open stores fully
+/// open.</summary>
 public sealed class SidebarHandle : Border
 {
     public const double Thickness = 28d;
@@ -94,12 +95,21 @@ public sealed class SidebarHandle : Border
         }
     }
 
+    // A gesture's width as it will be stored on release: the rail when it is nearer the stop than
+    // the narrowest open form, the open list otherwise.
+    private void PlaceLive(double width)
+    {
+        var rail = _ledger is { NarrowWidth: > 0d } ledger
+            && LedgerColumn.IsNearerTheStop(width, LedgerColumn.StopOf(ledger), LedgerColumn.NarrowOf(ledger));
+        Place(width, rail);
+    }
+
     private void Commit(double width)
     {
         if (_ledger is { } ledger)
         {
-            _state?.Invoke()?.SetLayout(_key, state => LedgerColumn.Committed(
-                state, width, LedgerColumn.StopOf(ledger), LedgerColumn.OpenOf(ledger, _room())));
+            var (stop, narrow, open) = (LedgerColumn.StopOf(ledger), LedgerColumn.NarrowOf(ledger), LedgerColumn.OpenOf(ledger, _room()));
+            _state?.Invoke()?.SetLayout(_key, state => LedgerColumn.Committed(state, width, stop, narrow, open));
         }
 
         Refresh();
@@ -131,7 +141,7 @@ public sealed class SidebarHandle : Border
         if (_dragStartX is { } startX)
         {
             _dragWidth = _dragStartWidth + e.GetPosition(this.GetVisualRoot() as Visual).X - startX;
-            Place(_dragWidth, collapsed: false);
+            PlaceLive(_dragWidth.Value);
         }
     }
 
@@ -182,8 +192,12 @@ public sealed class SidebarHandle : Border
             return;
         }
 
-        _keyWidth = (_keyWidth ?? CurrentWidth()) + (e.Key == Key.Left ? -KeyStep : KeyStep);
-        Place(_keyWidth, collapsed: false);
+        var step = e.Key == Key.Left ? -KeyStep : KeyStep;
+        var current = _keyWidth ?? CurrentWidth();
+        _keyWidth = _ledger is { NarrowWidth: > 0d } ledger
+            ? LedgerColumn.Stepped(current, step, LedgerColumn.StopOf(ledger), LedgerColumn.NarrowOf(ledger))
+            : current + step;
+        PlaceLive(_keyWidth.Value);
         // Held past either end, the next step the other way moves at once.
         if (double.IsFinite(_column.Width))
         {

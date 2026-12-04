@@ -9,12 +9,16 @@ namespace GalactiLog.App.ViewModels.TargetDetail;
 /// is; <see cref="SessionCardViewModel"/> watches it and runs the one filter path, and pushes the
 /// table's filter back into it, so Escape inside the table unchecks the pill.
 /// </summary>
-public sealed partial class OutlierPillViewModel(FrameOutlierFilter filter, string label, int count) : ObservableObject
+public sealed partial class OutlierPillViewModel(FrameOutlierFilter filter, string label, int count, string? shortLabel = null) : ObservableObject
 {
     public FrameOutlierFilter Filter { get; } = filter;
 
     /// <summary>"HFR outliers (n)" and its siblings.</summary>
     public string Label { get; } = label;
+
+    /// <summary>"HFR n": what the pill draws beside the group's own "Outliers" label, while
+    /// <see cref="Label"/> stays its tip and its accessible name.</summary>
+    public string ShortLabel { get; } = shortLabel ?? label;
 
     /// <summary>The detail's rows flagged with this kind.</summary>
     public int Count { get; } = count;

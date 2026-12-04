@@ -15,6 +15,7 @@ public sealed class GalactiLogContext : DbContext
     public DbSet<CatalogCacheEntry> CatalogCacheEntries => Set<CatalogCacheEntry>();
     public DbSet<UserSettingsRow> UserSettings => Set<UserSettingsRow>();
     public DbSet<SessionNote> SessionNotes => Set<SessionNote>();
+    public DbSet<SessionGradeAxes> SessionGradeAxes => Set<SessionGradeAxes>();
     public DbSet<MergeCandidate> MergeCandidates => Set<MergeCandidate>();
     public DbSet<MergeManifest> MergeManifests => Set<MergeManifest>();
     public DbSet<ActivityEvent> ActivityEvents => Set<ActivityEvent>();
@@ -116,6 +117,14 @@ public sealed class GalactiLogContext : DbContext
 
         // SessionNote
         modelBuilder.Entity<SessionNote>(e =>
+        {
+            e.HasIndex(x => new { x.TargetId, x.SessionDate }).IsUnique();
+            e.HasOne<Target>().WithMany().HasForeignKey(x => x.TargetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // SessionGradeAxes: one row per (target, night) that carries its own selection, and it
+        // goes with its target.
+        modelBuilder.Entity<SessionGradeAxes>(e =>
         {
             e.HasIndex(x => new { x.TargetId, x.SessionDate }).IsUnique();
             e.HasOne<Target>().WithMany().HasForeignKey(x => x.TargetId).OnDelete(DeleteBehavior.Cascade);

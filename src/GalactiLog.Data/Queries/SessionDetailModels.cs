@@ -1,3 +1,6 @@
+using GalactiLog.Core.Metrics;
+using GalactiLog.Core.Settings;
+
 namespace GalactiLog.Data.Queries;
 
 /// <summary>One metric's session range (spec 12.4 "Session ranges"). All three null when no frame
@@ -155,7 +158,25 @@ public sealed record FrameGrading(
     MetricGrade SessionFwhm, MetricGrade RigFwhm,
     MetricGrade DetectedStars,
     MetricGrade AduMedian,
-    MetricGrade GuidingRms);
+    MetricGrade GuidingRms)
+{
+    /// <summary>Spec 12.4's row score for this frame: the signal axis from detected stars, the
+    /// sharpness axis from HFR and the roundness axis from eccentricity, over the axes in
+    /// <paramref name="axes"/> alone. Null when no selected axis is graded.</summary>
+    /// <remarks>The one composition of the score. The frame table's row and the Copy Frame List
+    /// dialog both read it, so the two cannot grade a frame differently. The "Compare to" baseline
+    /// governs sharpness and roundness only: detected stars is a signal metric, always graded
+    /// against the night's own baseline, which is why it has no rig twin to choose.</remarks>
+    public double? RowScore(GradingBaseline baseline, GradeAxes axes)
+    {
+        var rig = baseline == GradingBaseline.Rig;
+        return FrameQuality.CombinedScore(
+            DetectedStars.Z,
+            (rig ? RigHfr : SessionHfr).Z,
+            (rig ? RigEccentricity : SessionEccentricity).Z,
+            axes);
+    }
+}
 
 /// <summary>One frame table row (spec 12.4's eight-group table) and one point of the per-session
 /// chart. Every column of that table has a field here; the view decides which are visible.</summary>
@@ -331,4 +352,34 @@ public sealed record SessionDetail(
     /// <summary>One span per night in <see cref="Frames"/>, oldest first; a single night is one
     /// span over all its frames, so more than one span is what "merged" means (P25 R3).</summary>
     public IReadOnlyList<NightSpan> Nights { get; init; } = [new NightSpan(SessionDate, 0, Frames.Count)];
+
+    /// <summary>The night each frame of <see cref="Frames"/> belongs to, index for index: its
+    /// span's night, and <see cref="SessionDate"/> for a frame no span covers, which is every
+    /// frame of a single night whose span was not restated when its frames were.</summary>
+    public IReadOnlyList<DateOnly> FrameNights()
+    {
+        var nights = new DateOnly[Frames.Count];
+        Array.Fill(nights, SessionDate);
+        foreach (var span in Nights)
+        {
+            var end = Math.Min(nights.Length, span.FirstFrameIndex + span.FrameCount);
+            for (var index = Math.Max(0, span.FirstFrameIndex); index < end; index++)
+            {
+                nights[index] = span.Night;
+            }
+        }
+
+        return nights;
+    }
+
+    /// <summary>The empty <see cref="GradeAxesByNight"/>, shared by every detail that carries no
+    /// stored selection.</summary>
+    public static IReadOnlyDictionary<DateOnly, GradeAxes> NoGradeAxes { get; }
+        = new Dictionary<DateOnly, GradeAxes>();
+
+    /// <summary>The stored grade axes of the nights in <see cref="Nights"/> that carry their own,
+    /// from <c>session_grade_axes</c>. A night absent here grades by the default selection, so
+    /// this is empty for most details and always for an <c>obj:</c> group, which has no target id
+    /// to key a selection on.</summary>
+    public IReadOnlyDictionary<DateOnly, GradeAxes> GradeAxesByNight { get; init; } = NoGradeAxes;
 }

@@ -152,6 +152,21 @@ public sealed class MergeRepository(DatabaseConnectionString connectionString)
         // resolved there. Not in the manifest: an unmerge does not move them back.
         MosaicRepository.MoveSessionsOnMerge(context, winnerId, loserId);
 
+        // The loser's per-night grade axes follow its frames to the winner wherever the winner
+        // holds none for that night; where it does, the winner's selection stands and the loser's
+        // row stays keyed to the loser. Not in the manifest: an unmerge does not move them back.
+        var winnerAxesDates = context.SessionGradeAxes
+            .Where(row => row.TargetId == winnerId)
+            .Select(row => row.SessionDate)
+            .ToHashSet();
+        foreach (var loserAxes in context.SessionGradeAxes.Where(row => row.TargetId == loserId).ToList())
+        {
+            if (!winnerAxesDates.Contains(loserAxes.SessionDate))
+            {
+                loserAxes.TargetId = winnerId;
+            }
+        }
+
         var winnerNotesByDate = context.SessionNotes
             .Where(note => note.TargetId == winnerId)
             .ToList()

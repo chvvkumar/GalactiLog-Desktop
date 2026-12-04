@@ -100,6 +100,7 @@ public sealed partial class ResetConfirmViewModel : ObservableObject, IModalPage
         ["merge_manifests"] = "Merge manifests, so no merge can be undone afterwards",
         ["merge_candidates"] = "Merge suggestions",
         ["session_notes"] = "Session notes",
+        ["session_grade_axes"] = "The grading axes chosen for individual nights",
         ["target_catalog_memberships"] = "Target catalogue memberships",
         ["images"] = "Every catalogued frame",
         ["skipped_files"] = "The record of calibration frames a scan skipped, so every one is read again on the next scan",

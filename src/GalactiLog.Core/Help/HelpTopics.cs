@@ -560,7 +560,9 @@ public static class HelpTopics
         new("settings.display.defaults", "Defaults",
             "Defaults the pages start from. Targets per page sets how many targets a dashboard "
             + "page shows. Target chart opens on sets how many of the latest sessions the target "
-            + "chart pre-selects, from the latest session alone to the latest 20. Each page keeps "
+            + "chart pre-selects, from the latest session alone to the latest 20. Score frames by "
+            + "picks which of star count, HFR and eccentricity feed a frame's score on a night "
+            + "that has no selection of its own. Each page keeps "
             + "its own choices afterwards, and the chart's own All sessions toggle widens the "
             + "scope for the rest of the session without being saved."),
 
@@ -747,7 +749,10 @@ public static class HelpTopics
             + "beside the date. The check box on a row selects that night and the lit row is "
             + "the night the pane shows. A plain click lights one night and clears the checks, "
             + "Ctrl and click adds or removes that night, and Shift and click adds the range from "
-            + "the lit night to it."),
+            + "the lit night to it. The figure beside the date is the night's frame count, and the "
+            + "thin bar is its grading tally, good then watch then reject, drawn once the night "
+            + "has been opened. The chevron folds the list into a rail of day numbers; press one "
+            + "to open that night, and point at it for the whole date."),
 
         // The thumbnail sentences moved to target.night-detail with the strip itself (the user's
         // B1 ruling of 2026-09-18): the paragraph describes the section the reader is looking at,
@@ -758,19 +763,23 @@ public static class HelpTopics
             + "the line's end, sends this night's coordinates and rotation to a NINA or Stellarium "
             + "instance set up under Settings, External tools. Under it, "
             + "the Session metrics section holds the per-filter table, the ranges, the comparison "
-            + "line and the sharpest frame, and keeps its open state; then come the timeline, the "
-            + "chart and the frames. Session notes are in the Details panel. When several nights "
+            + "line and the sharpest frame, and keeps its open state; then come the chart, with "
+            + "the timeline under it, and the frames. Session notes are in the Details panel. When several nights "
             + "are checked they show here as one night, laid end to end on one time axis with a "
             + "dashed line at the start of each night after the first."),
 
         new("target.session-metrics", "Metrics over the night",
-            "One point per frame per selected metric, in capture order, with a line at the "
-            + "primary metric's night median. The Guiding pill at the end of the pill row swaps "
-            + "the dots for the night's guide trace on the same axis. Drag the handle between the "
-            + "night charts and the frames table to trade chart height for frame rows; Up and "
-            + "Down move it from the keyboard, and a double click returns it to automatic. The "
-            + "height is kept per profile. The chart takes what the handle leaves under the "
-            + "timeline, never under 120 pixels; automatic gives it 180."),
+            "One point per frame per selected metric over the capture window, first frame to "
+            + "last, with a line at the primary metric's night median; the timeline under the "
+            + "plot is its clock, and the map in the header marks that window on the whole "
+            + "night. The Guiding pill at the end of the pill row swaps the dots for the night's "
+            + "guide trace on the same axis, the series move into a Series menu on a narrow "
+            + "pane, and the chevron folds the lane down to its header. Drag the handle between "
+            + "the night charts and the frames table to trade chart height for frame rows; Up "
+            + "and Down move it from the keyboard, and a double click returns it to automatic. "
+            + "The height is kept per profile. The lane takes what the handle leaves under the "
+            + "sections above it, never under 124 pixels; automatic gives it 180 where the "
+            + "table keeps six rows, and less on a shorter window."),
 
         new("target.guiding", "Guiding",
             "This night's PHD2 guide log, drawn in the chart's slot while the Guiding pill is "
@@ -801,7 +810,9 @@ public static class HelpTopics
             + "group's median, in raw MAD units and not sigma; one MAD unit is about 0.67 sigma, "
             + "and a few bad frames cannot drag a median. A metric with under 8 measured values "
             + "in its group, or identical values, is left ungraded; star count, background ADU "
-            + "and guiding are always compared within the same night. The colour states the "
+            + "and guiding are always compared within the same night. Grade by picks which of "
+            + "star count, HFR and eccentricity feed the row score, for this night alone; a "
+            + "night without its own choice follows the default in Settings. The colour states the "
             + "verdict: better than typical, normal, watch, likely reject; a pill per metric "
             + "shows only the frames the night's outlier rule flagged, and Clear filters restores "
             + "every row. Grading is advisory: no frame is deleted or hidden."),

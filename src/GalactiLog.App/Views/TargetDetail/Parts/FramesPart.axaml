@@ -5,59 +5,74 @@
              xmlns:detailviews="using:GalactiLog.App.Views.TargetDetail"
              xmlns:controls="using:GalactiLog.App.Controls"
              xmlns:local="using:GalactiLog.App.Views.TargetDetail.Parts"
+             xmlns:metrics="using:GalactiLog.Core.Metrics"
              x:Class="GalactiLog.App.Views.TargetDetail.Parts.FramesPart"
              x:Name="Root"
              x:DataType="detail:SessionCardViewModel">
   <UserControl.Styles>
-    <!-- The muted ink the tally and the legend use. -->
+    <!-- The muted ink the tally uses. -->
     <StyleInclude Source="/Views/TargetDetail/Parts/PartStyles.axaml" />
   </UserControl.Styles>
 
-  <!-- One chrome line, the compact form's filter line (P24 R13), then the table with its toolbar
-       line. The table is not inside the StackPanel FramesChrome, which would give it infinite
-       height; the starred row bounds it. -->
+  <!-- The chrome above the column header is one line, and two in the compact form; the code-behind
+       places the moving controls. One line: the chrome line (tally, Filter segment, Grade by,
+       Compare to, help) is drawn by the table on its toolbar, before the table's actions, and the
+       row above the table is empty. Compact: the chrome line stays on the row above the table without the
+       Filter segment, which the table's toolbar draws instead. The table is on the starred row,
+       which bounds it. -->
   <Grid x:Name="FramesSection"
-        RowDefinitions="Auto,Auto,*"
+        RowDefinitions="Auto,*"
         MinHeight="0">
-    <StackPanel Grid.Row="0" x:Name="FramesChrome" Margin="0,0,0,4">
-      <!-- The tally, then the Filter segment in the compact form; each line wraps when short. The
-           code-behind places the moving controls. The legend is the table's own, under its toolbar. -->
-      <Grid ColumnDefinitions="*,Auto,Auto">
-        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <!-- Spec 12.4's tally: four runs rather than one string, so each count carries its own ink. -->
+    <ContentControl Grid.Row="0" x:Name="FramesChrome" HorizontalContentAlignment="Stretch">
+      <!-- The left of the line wraps when short; Compare to and help keep the right edge. -->
+      <Grid x:Name="ChromeLine" ColumnDefinitions="*,Auto,Auto,Auto">
+        <WrapPanel Orientation="Horizontal" ItemSpacing="14" LineSpacing="4" VerticalAlignment="Center">
+          <!-- Spec 12.4's tally: one chip per grading band, a dot in the band's ink then the
+               band's name and its count, then the mean score and the ungraded count as quiet
+               text. The chips are indicators, not controls: the table has no grade filter. -->
           <WrapPanel x:Name="GradingTally"
                      Orientation="Horizontal"
-                     Margin="0,0,10,0"
+                     ItemSpacing="12"
+                     VerticalAlignment="Center"
                      IsVisible="{Binding FrameTable.HasTally, FallbackValue=False}">
-            <TextBlock Classes="t-label muted" Text="Good" Margin="0,0,4,0" VerticalAlignment="Center" />
-            <TextBlock Classes="t-label band-better"
-                       x:Name="TallyGoodCount"
-                       Text="{Binding FrameTable.GoodCount, FallbackValue=''}"
-                       Margin="0,0,14,0"
-                       VerticalAlignment="Center" />
-            <TextBlock Classes="t-label muted" Text="Watch" Margin="0,0,4,0" VerticalAlignment="Center" />
-            <TextBlock Classes="t-label band-watch"
-                       x:Name="TallyWatchCount"
-                       Text="{Binding FrameTable.WatchCount, FallbackValue=''}"
-                       Margin="0,0,14,0"
-                       VerticalAlignment="Center" />
-            <TextBlock Classes="t-label muted" Text="Reject" Margin="0,0,4,0" VerticalAlignment="Center" />
-            <TextBlock Classes="t-label band-reject"
-                       x:Name="TallyRejectCount"
-                       Text="{Binding FrameTable.RejectCount, FallbackValue=''}"
-                       Margin="0,0,14,0"
-                       VerticalAlignment="Center" />
-            <TextBlock Classes="t-label muted"
-                       Text="Mean score"
-                       Margin="0,0,4,0"
-                       VerticalAlignment="Center"
-                       IsVisible="{Binding FrameTable.HasMeanScore, FallbackValue=False}" />
-            <TextBlock Classes="t-label"
-                       x:Name="TallyMeanScore"
-                       Text="{Binding FrameTable.MeanScoreText, FallbackValue=''}"
-                       Margin="0,0,14,0"
-                       VerticalAlignment="Center"
-                       IsVisible="{Binding FrameTable.HasMeanScore, FallbackValue=False}" />
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Ellipse x:Name="TallyGoodDot" Width="8" Height="8" Fill="{DynamicResource ColorSuccess}" VerticalAlignment="Center" />
+              <TextBlock Classes="t-label muted" Text="Good" VerticalAlignment="Center" />
+              <TextBlock Classes="t-label num"
+                         x:Name="TallyGoodCount"
+                         Foreground="{DynamicResource ColorTextPrimary}"
+                         Text="{Binding FrameTable.GoodCount, FallbackValue=''}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Ellipse x:Name="TallyWatchDot" Width="8" Height="8" Fill="{DynamicResource ColorWarning}" VerticalAlignment="Center" />
+              <TextBlock Classes="t-label muted" Text="Watch" VerticalAlignment="Center" />
+              <TextBlock Classes="t-label num"
+                         x:Name="TallyWatchCount"
+                         Foreground="{DynamicResource ColorTextPrimary}"
+                         Text="{Binding FrameTable.WatchCount, FallbackValue=''}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Ellipse x:Name="TallyRejectDot" Width="8" Height="8" Fill="{DynamicResource ColorError}" VerticalAlignment="Center" />
+              <TextBlock Classes="t-label muted" Text="Reject" VerticalAlignment="Center" />
+              <TextBlock Classes="t-label num"
+                         x:Name="TallyRejectCount"
+                         Foreground="{DynamicResource ColorTextPrimary}"
+                         Text="{Binding FrameTable.RejectCount, FallbackValue=''}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal"
+                        Spacing="5"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding FrameTable.HasMeanScore, FallbackValue=False}">
+              <TextBlock Classes="t-label muted" Text="Mean score" VerticalAlignment="Center" />
+              <TextBlock Classes="t-label num"
+                         x:Name="TallyMeanScore"
+                         Foreground="{DynamicResource ColorTextPrimary}"
+                         Text="{Binding FrameTable.MeanScoreText, FallbackValue=''}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
             <TextBlock Classes="t-label muted"
                        x:Name="TallyUngraded"
                        Text="{Binding FrameTable.UngradedCount, StringFormat='{}{0} ungraded', FallbackValue=''}"
@@ -65,75 +80,199 @@
                        IsVisible="{Binding FrameTable.HasUngraded, FallbackValue=False}" />
           </WrapPanel>
 
-          <!-- P24 R6's Filter segment: the outlier pills, one per metric the night has values for
-               (P24 R22), spec 12.4 item 3's rig pills (absent on a single-rig night; unchecking
-               the last one empties the table, questions.md Q11), then Clear. Declared here, drawn
-               on the table's toolbar line in the wide form and on its own line under the tally in
-               the compact form (P24 R13), so its context is pinned to the card by the code-behind,
-               as Compare to's is.
-               An outlier pill's checked state is two way with its IsActive, as a rig pill's is
-               with IsSelected; the card watches it and runs the one filter path, so the table's
-               own clear (Escape) unchecks it. No label: the pills name themselves, and the compact
-               line has no width to spare. -->
+          <!-- Where the Filter segment sits on the one line; empty in the compact form. -->
           <ContentControl x:Name="PillHost" VerticalAlignment="Center">
-            <WrapPanel x:Name="FilterSegment" Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" VerticalAlignment="Center" IsVisible="{Binding HasFilterPills}">
-              <ItemsControl x:Name="OutlierPillRow" ItemsSource="{Binding OutlierPills}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="detail:OutlierPillViewModel">
-                    <ToggleButton IsChecked="{Binding IsActive, Mode=TwoWay}"
-                                  IsEnabled="{Binding IsEnabled}"
-                                  Content="{Binding Label}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <ItemsControl x:Name="RigPillRow" IsVisible="False">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel Orientation="Horizontal" ItemSpacing="4" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="dash:ToggleOptionViewModel">
-                    <ToggleButton IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                  Content="{Binding Label}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Button x:Name="ClearFiltersButton"
-                      Classes="quiet sm"
-                      Content="Clear filters"
-                      Command="{Binding ClearFiltersCommand}"
-                      IsEnabled="{Binding HasActiveFilters}"
-                      IsVisible="{Binding HasFilterPills}" />
-            </WrapPanel>
+            <!-- The Filter segment's own host, which is what moves between the chrome line and the
+                 table's toolbar, so the segment keeps the card's context wherever it is drawn. -->
+            <ContentControl x:Name="FilterLineHost" VerticalAlignment="Center">
+              <!-- P24 R6's Filter segment: the outlier pills, one per metric the night has values
+                   for (P24 R22), spec 12.4 item 3's rig pills (absent on a single-rig night;
+                   unchecking the last one empties the table, questions.md Q11), then Clear.
+                   An outlier pill's checked state is two way with its IsActive, as a rig pill's is
+                   with IsSelected; the card watches it and runs the one filter path, so the
+                   table's own clear (Escape) unchecks it.
+                   The outlier pills are drawn twice over the same view models and the code-behind
+                   shows one: in a row behind an "Outliers" label, each pill the metric and its
+                   count with the full name as its tip, or, where the form has no room for the row,
+                   as one button whose flyout lists them by their full names. -->
+              <WrapPanel x:Name="FilterSegment" Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" VerticalAlignment="Center" IsVisible="{Binding HasFilterPills}">
+                <StackPanel x:Name="OutlierGroup" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="False">
+                  <TextBlock Classes="t-label muted" Text="Outliers" VerticalAlignment="Center" />
+                  <ItemsControl x:Name="OutlierPillRow" ItemsSource="{Binding OutlierPills}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="4" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="detail:OutlierPillViewModel">
+                        <ToggleButton IsChecked="{Binding IsActive, Mode=TwoWay}"
+                                      IsEnabled="{Binding IsEnabled}"
+                                      Content="{Binding ShortLabel}"
+                                      ToolTip.Tip="{Binding Label}"
+                                      AutomationProperties.Name="{Binding Label}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <Button x:Name="OutlierMenuButton"
+                        Classes="sm"
+                        IsVisible="False"
+                        ToolTip.Tip="Outlier filters"
+                        AutomationProperties.Name="Outlier filters">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <TextBlock Text="Outliers" VerticalAlignment="Center" />
+                    <!-- The flagged count over every metric, or the pill the table is filtered to. -->
+                    <TextBlock x:Name="OutlierMenuCount"
+                               Classes="num"
+                               Foreground="{DynamicResource ColorTextPrimary}"
+                               VerticalAlignment="Center" />
+                    <Path Classes="icon-glyph"
+                          Width="16"
+                          Height="16"
+                          VerticalAlignment="Center"
+                          Data="{StaticResource IconChevronDown}" />
+                  </StackPanel>
+                  <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                      <StackPanel x:Name="OutlierMenu" Spacing="4" MinWidth="160">
+                        <ItemsControl x:Name="OutlierMenuRow" ItemsSource="{Binding OutlierPills}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Spacing="4" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="detail:OutlierPillViewModel">
+                              <ToggleButton IsChecked="{Binding IsActive, Mode=TwoWay}"
+                                            IsEnabled="{Binding IsEnabled}"
+                                            Content="{Binding Label}"
+                                            HorizontalAlignment="Stretch" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button x:Name="OutlierMenuClear"
+                                Classes="quiet sm"
+                                Content="Clear filters"
+                                HorizontalAlignment="Left"
+                                Command="{Binding ClearFiltersCommand}"
+                                IsEnabled="{Binding HasActiveFilters}" />
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+                <!-- A rig's name is user data of any length, so a pill trims it and carries it
+                     whole as its tip. -->
+                <ItemsControl x:Name="RigPillRow" IsVisible="False">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="dash:ToggleOptionViewModel">
+                      <ToggleButton IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                    ToolTip.Tip="{Binding Label}"
+                                    AutomationProperties.Name="{Binding Label}">
+                        <TextBlock Text="{Binding Label}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
+                      </ToggleButton>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button x:Name="ClearFiltersButton"
+                        Classes="quiet sm"
+                        Content="Clear"
+                        ToolTip.Tip="Clear filters"
+                        AutomationProperties.Name="Clear filters"
+                        Command="{Binding ClearFiltersCommand}"
+                        IsEnabled="{Binding HasActiveFilters}"
+                        IsVisible="{Binding HasFilterPills}" />
+              </WrapPanel>
+            </ContentControl>
           </ContentControl>
         </WrapPanel>
-        <ContentControl x:Name="CompareHost" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-          <local:CompareToSegment x:Name="CompareToSegment" />
-        </ContentControl>
-        <controls:HelpButton x:Name="FramesHelp" Grid.Column="2" Margin="10,0,0,0" Topic="target.frames" VerticalAlignment="Center" />
+        <!-- Grade by: which of the three axes feed this night's row score. The button takes the
+             accent form when they are not all three, so a narrowed score shows without the
+             flyout. It is a glyph, as the table's actions are, until the form has room for
+             labels; then it reads "Grade by", and in the widest form names the axes in use
+             after that when narrowed. The tip says so in every form. Each box is one way with a
+             command, and the last checked one is disabled rather than refused: a box flips its
+             own check before its command runs. -->
+        <Button x:Name="GradeByButton"
+                Grid.Column="1"
+                Classes="sm"
+                Classes.accent="{Binding IsGradeAxesNarrowed}"
+                Margin="12,0,0,0"
+                VerticalAlignment="Center"
+                ToolTip.Tip="{Binding GradeAxesTip}"
+                AutomationProperties.Name="Grade by"
+                AutomationProperties.HelpText="{Binding GradeAxesTip}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <Path x:Name="GradeByGlyph"
+                  Classes="icon-glyph"
+                  Width="16"
+                  Height="16"
+                  VerticalAlignment="Center"
+                  IsVisible="False"
+                  Data="{StaticResource IconGradeAxes}" />
+            <TextBlock x:Name="GradeByLabel" Text="Grade by" VerticalAlignment="Center" />
+            <TextBlock x:Name="GradeByNamedLabel" Text="{Binding GradeAxesLabel}" VerticalAlignment="Center" />
+            <Path x:Name="GradeByChevron"
+                  Classes="icon-glyph"
+                  Width="16"
+                  Height="16"
+                  VerticalAlignment="Center"
+                  Data="{StaticResource IconChevronDown}" />
+          </StackPanel>
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel x:Name="GradeByMenu" Spacing="4" MinWidth="200" MaxWidth="260">
+                <TextBlock Classes="t-label muted" Text="Score frames by" />
+                <CheckBox x:Name="GradeByStarsBox"
+                          Content="Star count"
+                          IsChecked="{Binding GradeByStars, Mode=OneWay}"
+                          IsEnabled="{Binding CanToggleGradeByStars}"
+                          Command="{Binding ToggleGradeAxisCommand}"
+                          CommandParameter="{x:Static metrics:GradeAxes.Stars}" />
+                <CheckBox x:Name="GradeByHfrBox"
+                          Content="HFR"
+                          IsChecked="{Binding GradeByHfr, Mode=OneWay}"
+                          IsEnabled="{Binding CanToggleGradeByHfr}"
+                          Command="{Binding ToggleGradeAxisCommand}"
+                          CommandParameter="{x:Static metrics:GradeAxes.Hfr}" />
+                <CheckBox x:Name="GradeByEccentricityBox"
+                          Content="Eccentricity"
+                          IsChecked="{Binding GradeByEccentricity, Mode=OneWay}"
+                          IsEnabled="{Binding CanToggleGradeByEccentricity}"
+                          Command="{Binding ToggleGradeAxisCommand}"
+                          CommandParameter="{x:Static metrics:GradeAxes.Eccentricity}" />
+                <Button x:Name="GradeByUseDefault"
+                        Classes="quiet sm"
+                        Content="Use default"
+                        HorizontalAlignment="Left"
+                        Command="{Binding UseDefaultGradeAxesCommand}"
+                        IsEnabled="{Binding HasGradeAxesOverride}" />
+                <TextBlock x:Name="GradeByCaption"
+                           Classes="t-label muted"
+                           TextWrapping="Wrap"
+                           Text="{Binding GradeAxesCaption}" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <local:CompareToSegment x:Name="CompareToSegment" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" />
+        <controls:HelpButton x:Name="FramesHelp" Grid.Column="3" Margin="6,0,0,0" Topic="target.frames" VerticalAlignment="Center" />
       </Grid>
-    </StackPanel>
+    </ContentControl>
 
-    <!-- The compact form's own full-width line for the Filter segment, so it never shares the
-         toolbar's slot beside the shown count (P24 R13). Empty and hidden in the wide form. -->
     <ContentControl Grid.Row="1"
-                    x:Name="FilterLineHost"
-                    Margin="0,0,0,4"
-                    IsVisible="False" />
-
-    <ContentControl Grid.Row="2"
                     x:Name="FrameTableRegion"
                     Content="{Binding Frames}"
                     MinHeight="0">
       <ContentControl.ContentTemplate>
         <DataTemplate DataType="detail:FrameTableViewModel">
-          <detailviews:FrameTableView ToolbarContent="{Binding #Root.ToolbarItem}" />
+          <detailviews:FrameTableView ToolbarContent="{Binding #Root.ToolbarItem}"
+                                      HasCompactActions="{Binding #Root.HasCompactActions}" />
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>

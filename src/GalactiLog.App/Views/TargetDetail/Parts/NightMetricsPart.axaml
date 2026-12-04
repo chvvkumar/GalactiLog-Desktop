@@ -2,19 +2,60 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:detail="using:GalactiLog.App.ViewModels.TargetDetail"
              xmlns:controls="using:GalactiLog.App.Controls"
+             xmlns:parts="using:GalactiLog.App.Views.TargetDetail.Parts"
              x:Class="GalactiLog.App.Views.TargetDetail.Parts.NightMetricsPart"
              x:Name="Root"
              x:DataType="detail:SessionCardViewModel">
-  <!-- The chart view is marked "fills" so its plot fills the zone rather than holding the 260
-       floor the page's Trend band needs; its help glyph ends the pill row and reads the guiding
-       topic while the Guiding pill is on (Phase 24 R3). -->
+  <!-- The night lane's header line and its plot. The chart view is marked "fills" so its plot
+       fills the zone rather than holding the 260 floor the page's Trend band needs, and compact so
+       its pill row is the lane's one header line and the lane's host draws the card. Its help
+       glyph ends the pill row and reads the guiding topic while the Guiding pill is on (Phase 24
+       R3). At the line's right end sit the whole night in miniature, with the capture window the
+       plot spans marked on it, and the chevron that folds the lane down to this line. -->
   <ContentControl x:Name="SessionChartRegion" Content="{Binding Chart}">
     <ContentControl.ContentTemplate>
       <DataTemplate DataType="detail:SessionChartViewModel">
-        <controls:MetricChartView Classes="fills">
+        <controls:MetricChartView Classes="fills"
+                                  IsCompact="True"
+                                  IsBodyOpen="{Binding $parent[parts:NightMetricsPart].IsOpen}">
           <controls:MetricChartView.PillRowEnd>
             <controls:HelpButton x:Name="MetricsHelp" Topic="{Binding HelpTopicId}" />
           </controls:MetricChartView.PillRowEnd>
+          <controls:MetricChartView.HeaderEnd>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <controls:NightMiniMap x:Name="NightMap"
+                                     VerticalAlignment="Center"
+                                     Model="{Binding Strip.Overview, FallbackValue={x:Null}}"
+                                     IsVisible="{Binding Strip.Overview, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"
+                                     TrackBrush="{DynamicResource ColorBgBase}"
+                                     EdgeBrush="{DynamicResource ColorBorderEmphasis}"
+                                     BandBrush="{DynamicResource ColorBorderDefault}"
+                                     WindowBrush="{DynamicResource ColorAccent}" />
+              <ToggleButton x:Name="LaneToggle"
+                            Classes="chevron"
+                            VerticalAlignment="Center"
+                            IsChecked="{Binding $parent[parts:NightMetricsPart].IsOpen, Mode=TwoWay}"
+                            ToolTip.Tip="Show or hide the chart and the timeline"
+                            AutomationProperties.Name="Show or hide the chart and the timeline">
+                <Panel>
+                  <Path Data="{StaticResource IconChevronDown}"
+                        Width="10"
+                        Height="10"
+                        Stretch="Uniform"
+                        Stroke="{DynamicResource ColorTextSecondary}"
+                        StrokeThickness="1.5"
+                        IsVisible="{Binding $parent[parts:NightMetricsPart].IsOpen}" />
+                  <Path Data="{StaticResource IconChevronRight}"
+                        Width="10"
+                        Height="10"
+                        Stretch="Uniform"
+                        Stroke="{DynamicResource ColorTextSecondary}"
+                        StrokeThickness="1.5"
+                        IsVisible="{Binding !$parent[parts:NightMetricsPart].IsOpen}" />
+                </Panel>
+              </ToggleButton>
+            </StackPanel>
+          </controls:MetricChartView.HeaderEnd>
         </controls:MetricChartView>
       </DataTemplate>
     </ContentControl.ContentTemplate>

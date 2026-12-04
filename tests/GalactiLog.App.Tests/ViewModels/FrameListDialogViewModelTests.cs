@@ -79,7 +79,8 @@ public class FrameListDialogViewModelTests
     private static Harness Open(
         IReadOnlyList<FrameListNight> nights,
         IReadOnlyDictionary<DateOnly, SessionDetail?>? stored = null,
-        TargetPageSettings? settings = null)
+        TargetPageSettings? settings = null,
+        TargetPageState? targetPage = null)
     {
         var harness = new Harness();
         foreach (var pair in stored ?? new Dictionary<DateOnly, SessionDetail?>())
@@ -87,7 +88,7 @@ public class FrameListDialogViewModelTests
             harness.Stored[pair.Key] = pair.Value;
         }
 
-        harness.TargetPage = new TargetPageState(
+        harness.TargetPage = targetPage ?? new TargetPageState(
             settings ?? new TargetPageSettings(),
             harness.DisplayWrites.Add);
 
@@ -532,5 +533,154 @@ public class FrameListDialogViewModelTests
 
         Assert.Empty(harness.Clipboard);
         Assert.False(Assert.Single(harness.Closed));
+    }
+
+    // ---- the grade axes -----------------------------------------------------------------
+    //
+    // The list's verdict is the frame table's row score band, so it follows the same axes: the
+    // default, or the night's own selection, resolved by the holder's rule.
+
+    /// <summary>Star count on the baseline, HFR and eccentricity three deviations out: a reject
+    /// over all three axes and by either of those two, good by star count alone.</summary>
+    private static FrameGrading Split()
+    {
+        var fine = new MetricGrade(0d, 900d);
+        var bad = new MetricGrade(3d, 2.1d);
+        return new FrameGrading(bad, bad, bad, bad, fine, fine, fine, fine, fine);
+    }
+
+    /// <summary>The frame table over one night's detail on the dialog's own holder, built the way
+    /// the application builds it.</summary>
+    private static FrameTableViewModel TableOver(SessionDetail detail, TargetPageState holder)
+    {
+        var display = new DisplaySettings();
+        return new FrameTableViewModel(
+            detail.Frames,
+            display,
+            new DisplayColumnWriter(() => display, _ => { }),
+            new ShellIntegration(copyText: _ => Task.CompletedTask, start: _ => null),
+            openPreview: null,
+            new GeneralSettings { Timezone = "UTC", Use24HTime = true },
+            getHeaders: _ => null,
+            targetPage: holder,
+            groupKey: detail.GroupKey,
+            nights: detail.FrameNights(),
+            storedGradeAxes: detail.GradeAxesByNight);
+    }
+
+    private static string Key => TargetDetailViewModelTestFactory.ResolvedGroupKey;
+
+    [Theory]
+    [InlineData("stars,hfr,eccentricity")]
+    [InlineData("stars")]
+    [InlineData("hfr,eccentricity")]
+    [InlineData("stars,hfr")]
+    public void TheTally_EqualsTheFrameTables_UnderANonDefaultSelection(string axes)
+    {
+        // Red if the dialog composes the score from other axes than the table: the same frames
+        // would read good on the page and bad in the copied list.
+        var night = Night(
+            Newer,
+            Frame("split1.fits", Split(), Newer),
+            Frame("split2.fits", Split(), Newer),
+            Frame("good.fits", Graded(0d), Newer),
+            Frame("reject.fits", Graded(2d), Newer),
+            Frame("unmeasured.fits", Ungraded(), Newer));
+        var holder = new TargetPageState(new TargetPageSettings { GradeAxes = axes });
+        using var table = TableOver(night, holder);
+
+        var harness = Open([new FrameListNight(Newer, night)], targetPage: holder);
+
+        var bad = table.RejectCount;
+        var good = table.GoodCount + table.WatchCount;
+        Assert.Equal(
+            $"Good list: {good + table.UngradedCount} of 5 frames. Graded {good} good, {bad} bad, {table.UngradedCount} unmeasured, included",
+            harness.Page.TallyText);
+
+        // And frame by frame: the Bad list is exactly the table's reject rows.
+        harness.Page.Mode = FrameListMode.Bad;
+        Assert.Equal(
+            table.Rows.Where(row => row.IsScoreReject).Select(row => row.FileName),
+            harness.Page.SelectedPaths().Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void TheDefaultSelection_MovesAVerdict()
+    {
+        // The anchor for the theory above: by star count alone the split frames are good.
+        var holder = new TargetPageState(new TargetPageSettings { GradeAxes = "stars" });
+        var harness = Open(
+            [new FrameListNight(Newer, Night(Newer, Frame("split.fits", Split(), Newer)))], targetPage: holder);
+
+        Assert.Equal("Good list: 1 of 1 frames. Graded 1 good, 0 bad, 0 unmeasured", harness.Page.TallyText);
+
+        var all = Open([new FrameListNight(Newer, Night(Newer, Frame("split.fits", Split(), Newer)))]);
+        Assert.Equal("Good list: 0 of 1 frames. Graded 0 good, 1 bad, 0 unmeasured", all.Page.TallyText);
+    }
+
+    [Fact]
+    public void TwoNightsWithDifferentSelections_AreEachGradedByTheirOwn()
+    {
+        // The newer night stored its own selection (star count); the older one follows the
+        // default. One loaded by the page, one read by the dialog: both routes carry the axes.
+        var newer = Night(Newer, Frame("n1.fits", Split(), Newer), Frame("n2.fits", Split(), Newer)) with
+        {
+            GradeAxesByNight = new Dictionary<DateOnly, GradeAxes> { [Newer] = GradeAxes.Stars },
+        };
+        var older = Night(Older, Frame("o1.fits", Split(), Older));
+
+        var harness = Open(
+            [new FrameListNight(Newer, null), new FrameListNight(Older, older)],
+            new Dictionary<DateOnly, SessionDetail?> { [Newer] = newer });
+
+        Assert.Equal("Good list: 2 of 3 frames. Graded 2 good, 1 bad, 0 unmeasured", harness.Page.TallyText);
+        Assert.Equal(["n1.fits", "n2.fits"], harness.Page.SelectedPaths().Select(Path.GetFileName));
+
+        harness.Page.Mode = FrameListMode.Bad;
+        Assert.Equal(["o1.fits"], harness.Page.SelectedPaths().Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void ASelectionMadeInThisProcess_BeatsAStaleLoadedDetail()
+    {
+        // The page hands over the detail it loaded before the user changed the night's axes, so
+        // the detail still says "star count". What the user set since is what the table shows,
+        // and so what the list must grade by.
+        var stale = Night(Newer, Frame("split.fits", Split(), Newer)) with
+        {
+            GradeAxesByNight = new Dictionary<DateOnly, GradeAxes> { [Newer] = GradeAxes.Stars },
+        };
+        var holder = new TargetPageState();
+        holder.SetNightGradeAxes(Key, Newer, GradeAxes.Hfr);
+        using var table = TableOver(stale, holder);
+        Assert.Equal(1, table.RejectCount);
+
+        var harness = Open([new FrameListNight(Newer, stale)], targetPage: holder);
+
+        Assert.Equal("Good list: 0 of 1 frames. Graded 0 good, 1 bad, 0 unmeasured", harness.Page.TallyText);
+
+        // Returned to the default in this process: the stale stored selection still does not
+        // come back, and the default (all three) rejects the frame.
+        holder.SetNightGradeAxes(Key, Newer, null);
+        holder.DefaultGradeAxes = GradeAxes.Stars;
+        var afterDefault = Open([new FrameListNight(Newer, stale)], targetPage: holder);
+        Assert.Equal("Good list: 1 of 1 frames. Graded 1 good, 0 bad, 0 unmeasured", afterDefault.Page.TallyText);
+
+        holder.DefaultGradeAxes = GradeAxes.Eccentricity;
+        var narrowed = Open([new FrameListNight(Newer, stale)], targetPage: holder);
+        Assert.Equal("Good list: 0 of 1 frames. Graded 0 good, 1 bad, 0 unmeasured", narrowed.Page.TallyText);
+    }
+
+    [Fact]
+    public void ASelectionOnAnotherNightOrAnotherTarget_DoesNotReachThisOne()
+    {
+        var holder = new TargetPageState();
+        holder.SetNightGradeAxes(Key, Older, GradeAxes.Stars);
+        holder.SetNightGradeAxes("30000000-0000-0000-0000-000000000000", Newer, GradeAxes.Stars);
+
+        var harness = Open(
+            [new FrameListNight(Newer, Night(Newer, Frame("split.fits", Split(), Newer)))], targetPage: holder);
+
+        Assert.Equal("Good list: 0 of 1 frames. Graded 0 good, 1 bad, 0 unmeasured", harness.Page.TallyText);
     }
 }

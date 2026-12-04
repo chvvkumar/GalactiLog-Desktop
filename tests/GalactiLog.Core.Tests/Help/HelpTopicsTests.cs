@@ -361,14 +361,29 @@ public class HelpTopicsTests
     [Fact]
     public void TargetSessionMetrics_DescribesTheOneHandleSizingTheChart()
     {
-        // Red if the retired second handle (Phase 24 R31) is back in the topic, or the chart's
+        // Red if the retired second handle (Phase 24 R31) is back in the topic, or the lane's
         // floor and default under the one handle are missing (night pane round).
         var paragraph = HelpTopics.Get("target.session-metrics").Paragraph;
 
         Assert.DoesNotContain("bottom edge", paragraph, StringComparison.Ordinal);
-        Assert.Contains("The chart takes what the handle leaves under the timeline", paragraph, StringComparison.Ordinal);
-        Assert.Contains("never under 120", paragraph, StringComparison.Ordinal);
-        Assert.Contains("automatic gives it 180", paragraph, StringComparison.Ordinal);
+        Assert.Contains("The lane takes what the handle leaves under the sections above it", paragraph, StringComparison.Ordinal);
+        Assert.Contains("never under 124", paragraph, StringComparison.Ordinal);
+        Assert.Contains("automatic gives it 180 where the table keeps six rows", paragraph, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TargetSessionMetrics_SaysWhatTheLaneSpans_AndHowItFolds()
+    {
+        // Red if the topic still reads as a chart of the whole night, or leaves out the header's
+        // map, the Series menu or the chevron, none of which says what it is on the page.
+        var paragraph = HelpTopics.Get("target.session-metrics").Paragraph;
+
+        Assert.Contains("over the capture window, first frame to last", paragraph, StringComparison.Ordinal);
+        Assert.Contains("the timeline under the plot is its clock", paragraph, StringComparison.Ordinal);
+        Assert.Contains("the map in the header marks that window on the whole night", paragraph, StringComparison.Ordinal);
+        Assert.Contains("the series move into a Series menu on a narrow pane", paragraph, StringComparison.Ordinal);
+        Assert.Contains("the chevron folds the lane down to its header", paragraph, StringComparison.Ordinal);
+        Assert.DoesNotContain("target.session-metrics", FiveLongest().Select(topic => topic.Id));
     }
 
     [Fact]
@@ -820,7 +835,9 @@ public class HelpTopicsTests
             + "group's median, in raw MAD units and not sigma; one MAD unit is about 0.67 sigma, "
             + "and a few bad frames cannot drag a median. A metric with under 8 measured values "
             + "in its group, or identical values, is left ungraded; star count, background ADU "
-            + "and guiding are always compared within the same night. The colour states the "
+            + "and guiding are always compared within the same night. Grade by picks which of "
+            + "star count, HFR and eccentricity feed the row score, for this night alone; a "
+            + "night without its own choice follows the default in Settings. The colour states the "
             + "verdict: better than typical, normal, watch, likely reject; a pill per metric "
             + "shows only the frames the night's outlier rule flagged, and Clear filters restores "
             + "every row. Grading is advisory: no frame is deleted or hidden.",

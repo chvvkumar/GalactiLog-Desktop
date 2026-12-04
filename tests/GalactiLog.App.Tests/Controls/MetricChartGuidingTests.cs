@@ -368,4 +368,60 @@ public class MetricChartGuidingTests
         night.PillOn(false);
         Assert.Equal("target.session-metrics", help.Topic);
     }
+
+    // A failure is the lane's header wrapping, or the Guiding pill or the help glyph pushed off
+    // the line where it cannot be pressed, once the five legend entries join a header at the 682
+    // pixel right-region floor; or a guide layer that can no longer be hidden while the legend is
+    // folded.
+    [AvaloniaFact]
+    public void InTheLaneHeader_TheLegendFoldsIntoAMenu_AndThePillStaysOnTheOneLine()
+    {
+        using var night = Mount(viaPart: true);
+        var view = night.View;
+        var row = view.GetControl<WrapPanel>("PillRow");
+        var menu = view.GetControl<Button>("LegendMenu");
+        var help = view.GetVisualDescendants().OfType<HelpButton>().Single();
+        var part = view.GetVisualAncestors().OfType<NightMetricsPart>().Single();
+        part.Width = 682;
+        part.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        Tick();
+        Assert.True(view.IsCompact);
+        Assert.False(menu.IsVisible);
+
+        night.PillOn(true);
+        Tick();
+        Tick();
+
+        Assert.True(view.LegendInMenu);
+        Assert.True(menu.IsEffectivelyVisible);
+        Assert.False(view.GetControl<WrapPanel>("GuideLegend").IsVisible);
+        Assert.Equal(night.Pill.Bounds.Height, row.Bounds.Height, 0.5);
+        foreach (var control in new Control[] { night.Pill, help, menu })
+        {
+            var box = new Rect(control.TranslatePoint(default, row)!.Value, control.Bounds.Size);
+            Assert.True(control.IsEffectivelyVisible, $"{control.Name ?? control.GetType().Name} is not shown");
+            Assert.True(box.Top >= -0.5 && box.Bottom <= row.Bounds.Height + 0.5 && box.Right <= row.Bounds.Width + 0.5,
+                $"{control.Name ?? control.GetType().Name} at {box} is off a row of {row.Bounds.Size}");
+        }
+
+        menu.Flyout!.ShowAt(menu);
+        Tick();
+        var checks = ((StackPanel)((Flyout)menu.Flyout).Content!).Children.OfType<CheckBox>().ToList();
+        var legend = night.Harness.Card.Guiding!.Graph!.Legend;
+        Assert.Equal(legend.Count, checks.Count);
+        Assert.Equal(
+            ["RA", "Dec", "Star lost", "Dither", "Settling"],
+            checks.Select(check => check.GetVisualDescendants().OfType<TextBlock>().Single().Text));
+        Assert.All(checks, check => Assert.True(check.IsChecked));
+        checks[3].IsChecked = false;
+        Assert.False(legend[3].IsShown);
+        legend[3].IsShown = true;
+        Assert.True(checks[3].IsChecked);
+        menu.Flyout.Hide();
+
+        night.PillOn(false);
+        Tick();
+        Assert.False(menu.IsVisible);
+        Assert.True(view.GetControl<ItemsControl>("FilterPills").IsVisible || view.GetControl<Button>("FiltersMenu").IsVisible);
+    }
 }

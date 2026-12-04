@@ -19,7 +19,9 @@ namespace GalactiLog.App.ViewModels.TargetDetail;
 /// <para>
 /// There is no <c>IsNeutral</c>. Spec 12.4's band table gives neutral <c>ColorTextPrimary</c>,
 /// "which is to say no mark", so the absence of the three classes is the neutral ink and a fourth
-/// class would be a mark the spec refuses. Nothing here takes a tinted fill either (ruling C3).
+/// class would be a mark the spec refuses. A band alone takes no fill (ruling C3); the one wash a
+/// cell carries is the outlier flag's, <see cref="IsOutlierWatch"/> or
+/// <see cref="IsOutlierReject"/>.
 /// </para>
 /// </remarks>
 public sealed class GradedCellViewModel
@@ -43,14 +45,18 @@ public sealed class GradedCellViewModel
     /// <param name="baselineWord">The literal <c>session</c> or <c>rig</c>: the baseline the
     /// deviation was actually measured against, which for the three signal metrics is always
     /// <c>session</c> whatever the toggle says.</param>
+    /// <param name="isOutlier">The query's own per-frame outlier flag for this metric, the one
+    /// the outlier pills count and filter on. Passed through, never re-derived here.</param>
     public GradedCellViewModel(
         string text,
         MetricGrade? grade,
         string label,
         string format,
-        string baselineWord)
+        string baselineWord,
+        bool isOutlier = false)
     {
         Text = text;
+        IsOutlier = isOutlier;
         Band = FrameQuality.BandForZ(grade?.Z);
 
         // Spec 12.4: "A cell whose deviation is null, whose value is null, or whose baseline has
@@ -92,6 +98,20 @@ public sealed class GradedCellViewModel
     public bool IsWatch => Band == QualityBand.Watch;
 
     public bool IsReject => Band == QualityBand.Reject;
+
+    /// <summary>Whether the night's rule flagged this frame on this metric: the same flag the
+    /// outlier pill for the metric counts and the outlier filter keeps, so a washed cell, a pill's
+    /// count and the filtered rows are one set.</summary>
+    public bool IsOutlier { get; }
+
+    /// <summary>A flagged cell whose deviation sits in the watch band: the milder wash and ink.
+    /// </summary>
+    public bool IsOutlierWatch => IsOutlier && Band == QualityBand.Watch;
+
+    /// <summary>Every other flagged cell. The flag is the verdict, so a flagged cell with no
+    /// usable deviation, or one the deviation ladder reads as neutral, is still marked as a
+    /// reject rather than left unmarked.</summary>
+    public bool IsOutlierReject => IsOutlier && Band != QualityBand.Watch;
 
     /// <summary>Spec 12.4's cell tooltip, or null when the cell carries no grading claim.</summary>
     public string? Tooltip { get; }

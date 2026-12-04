@@ -1,4 +1,5 @@
 using GalactiLog.Core.Text;
+using GalactiLog.Core.Metrics;
 using System.ComponentModel;
 using System.Globalization;
 using Avalonia.Media.Immutable;
@@ -178,6 +179,7 @@ public sealed partial class SessionCardViewModel : ObservableObject, IStripItem,
         _delay = delay;
         _targetPage = targetPage ?? new TargetPageState(display.TargetPage);
         _targetPage.PropertyChanged += OnTargetPageChanged;
+        _targetPage.GradeAxesChanged += OnGradeAxesChanged;
 
         // Spec 5.8.1's observer location, off the same document the two frame times already come
         // from. The brief asked for two more constructor parameters for these; the document the
@@ -799,7 +801,11 @@ public sealed partial class SessionCardViewModel : ObservableObject, IStripItem,
             }
 
             var count = detail.Frames.Count(flagged);
-            var pill = new OutlierPillViewModel(filter, string.Format(CultureInfo.InvariantCulture, "{0} outliers ({1})", metric, count), count)
+            var pill = new OutlierPillViewModel(
+                filter,
+                string.Format(CultureInfo.InvariantCulture, "{0} outliers ({1})", metric, count),
+                count,
+                string.Format(CultureInfo.InvariantCulture, "{0} {1}", metric, count))
             {
                 IsActive = filter == active,
             };
@@ -1363,6 +1369,145 @@ public sealed partial class SessionCardViewModel : ObservableObject, IStripItem,
     /// state. This is what a test and any later reader ask for the same fact by name.</summary>
     public bool IsRigBaseline => _targetPage.GradingBaseline == GradingBaseline.Rig;
 
+    // ---- the grade axes ---------------------------------------------------------------------
+    //
+    // The "Grade by" control of the frames toolbar: which of the three axes feed this night's row
+    // score. Projections of the process-wide holder, which resolves the night's own selection
+    // over the default, so the control, the frame table and the Copy Frame List dialog read one
+    // answer.
+
+    /// <summary>The axes this night's frames are scored by: its own selection, or the default.
+    /// On a merged card, where each row follows its own night, this is the default.</summary>
+    public GradeAxes GradeAxes
+        => IsMerged ? _targetPage.DefaultGradeAxes : _targetPage.EffectiveGradeAxes(_groupKey, SessionDate, StoredGradeAxes);
+
+    /// <summary>Whether the night's selection can be changed here. Not on a merged card, whose
+    /// rows belong to several nights, and not for an <c>obj:</c> group, which has no target to
+    /// store a night's selection against; both grade by what they already have. Not before the
+    /// night's detail is loaded either: the stored selection arrives with it, and a toggle made
+    /// before then would start from the default instead.</summary>
+    public bool CanEditGradeAxes => !IsMerged && IsResolvedGroup && Detail is not null;
+
+    private bool IsResolvedGroup => Guid.TryParse(_groupKey, out _);
+
+    /// <summary>Whether this night carries a selection of its own, which "Use default" clears.
+    /// A selection equal to the default still counts: it stays put when the default moves.</summary>
+    public bool HasGradeAxesOverride
+        => CanEditGradeAxes && _targetPage.HasNightGradeAxes(_groupKey, SessionDate, StoredGradeAxes);
+
+    /// <summary>The star count box. One way: <see cref="ToggleGradeAxisCommand"/> writes.</summary>
+    public bool GradeByStars => GradeAxes.HasFlag(GradeAxes.Stars);
+
+    /// <summary>The HFR box.</summary>
+    public bool GradeByHfr => GradeAxes.HasFlag(GradeAxes.Hfr);
+
+    /// <summary>The eccentricity box.</summary>
+    public bool GradeByEccentricity => GradeAxes.HasFlag(GradeAxes.Eccentricity);
+
+    /// <summary>Whether the star count box takes a click: false where the selection cannot be
+    /// edited, and where star count is the only axis left.</summary>
+    /// <remarks>
+    /// The last axis is disabled rather than refused in the command. A box flips its own
+    /// <c>IsChecked</c> before the command runs, and a one-way binding whose source did not
+    /// change does not push the old value back (<see cref="IsSessionBaseline"/>'s remark), so a
+    /// refused click would leave the box reading unchecked over a score that still uses it.
+    /// </remarks>
+    public bool CanToggleGradeByStars => CanToggle(GradeAxes.Stars);
+
+    public bool CanToggleGradeByHfr => CanToggle(GradeAxes.Hfr);
+
+    public bool CanToggleGradeByEccentricity => CanToggle(GradeAxes.Eccentricity);
+
+    /// <summary>True when the night is scored by fewer than all three axes, which is when the
+    /// toolbar button says so without its flyout being opened.</summary>
+    public bool IsGradeAxesNarrowed => GradeAxes != GradeAxes.All;
+
+    /// <summary>The toolbar button's text: "Grade by" over all three axes, and the axes in use
+    /// after it otherwise, so a narrowed score is named on the toolbar itself.</summary>
+    public string GradeAxesLabel
+        => IsGradeAxesNarrowed ? $"Grade by: {GradeAxesNames.Short(GradeAxes)}" : "Grade by";
+
+    /// <summary>The button's tip and accessible name: the axes in use by their full names, and
+    /// where the selection comes from.</summary>
+    public string GradeAxesTip
+    {
+        get
+        {
+            var scored = $"Frames are scored by {GradeAxesNames.Long(GradeAxes)}.";
+            if (IsMerged)
+            {
+                return "Each night in this review is scored by its own axes. Select one night to change its axes.";
+            }
+
+            if (!IsResolvedGroup)
+            {
+                return scored + " This is the default from Settings; this target is unresolved, so a night cannot have its own.";
+            }
+
+            return HasGradeAxesOverride
+                ? scored + " This night overrides the default."
+                : scored + " This is the default from Settings.";
+        }
+    }
+
+    /// <summary>The line under the flyout's boxes: what a change here reaches.</summary>
+    public string GradeAxesCaption
+        => IsMerged
+            ? "Each night in a merged review keeps its own axes."
+            : IsResolvedGroup
+                ? "Applies to this night only. The default is in Settings, Display."
+                : "An unresolved target uses the default from Settings, Display.";
+
+    /// <summary>Adds or removes one axis of this night's selection, which gives the night a
+    /// selection of its own. Removing the only axis left does nothing.</summary>
+    [RelayCommand]
+    private void ToggleGradeAxis(GradeAxes axis)
+    {
+        var next = GradeAxes ^ (axis & GradeAxes.All);
+        if (!CanEditGradeAxes || next == GradeAxes.None)
+        {
+            return;
+        }
+
+        _targetPage.SetNightGradeAxes(_groupKey, SessionDate, next);
+    }
+
+    /// <summary>Returns this night to the default selection.</summary>
+    [RelayCommand]
+    private void UseDefaultGradeAxes()
+    {
+        if (CanEditGradeAxes)
+        {
+            _targetPage.SetNightGradeAxes(_groupKey, SessionDate, null);
+        }
+    }
+
+    // The selection the loaded detail was read with, null before the detail is loaded and for a
+    // night that has none stored.
+    private GradeAxes? StoredGradeAxes
+        => Detail is { } detail && detail.GradeAxesByNight.TryGetValue(SessionDate, out var stored) ? stored : null;
+
+    private bool CanToggle(GradeAxes axis) => CanEditGradeAxes && GradeAxes != axis;
+
+    // The holder's default or some night's selection moved, or this card's detail arrived with
+    // the night's stored selection: every projection above is re-read.
+    private void OnGradeAxesChanged()
+    {
+        OnPropertyChanged(nameof(GradeAxes));
+        OnPropertyChanged(nameof(HasGradeAxesOverride));
+        OnPropertyChanged(nameof(GradeByStars));
+        OnPropertyChanged(nameof(GradeByHfr));
+        OnPropertyChanged(nameof(GradeByEccentricity));
+        OnPropertyChanged(nameof(CanToggleGradeByStars));
+        OnPropertyChanged(nameof(CanToggleGradeByHfr));
+        OnPropertyChanged(nameof(CanToggleGradeByEccentricity));
+        OnPropertyChanged(nameof(IsGradeAxesNarrowed));
+        OnPropertyChanged(nameof(GradeAxesLabel));
+        OnPropertyChanged(nameof(GradeAxesTip));
+    }
+
+    partial void OnDetailChanged(SessionDetail? value) => OnGradeAxesChanged();
+
     /// <summary>The in-flight expansion query, so a test can await it instead of sleeping.
     /// Mirrors <c>TargetDetailViewModel.PendingLoad</c>.</summary>
     internal Task? PendingLoad { get; private set; }
@@ -1753,6 +1898,7 @@ public sealed partial class SessionCardViewModel : ObservableObject, IStripItem,
         // The holder outlives every card, so a card that did not drop this handler would be kept
         // alive by it for the life of the process.
         _targetPage.PropertyChanged -= OnTargetPageChanged;
+        _targetPage.GradeAxesChanged -= OnGradeAxesChanged;
 
         // The strip and the frame table each hold a handler on this card; dropping them here is
         // what stops a disposed card being kept alive by its own children.
