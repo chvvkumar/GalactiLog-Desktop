@@ -219,6 +219,211 @@ public class MetricChartViewTests
         }
     }
 
+    // ---- The compact form: the pill row as a card's one header line (the night lane). ----
+
+    private static readonly string[] ManyFilters = ["overall", "Luminance", "Red", "Green", "Blue", "Ha", "OIII", "SII"];
+
+    private static SessionDetail SessionWithFilters(IEnumerable<string> filters)
+    {
+        var detail = Cards.PopulatedDetail();
+        return detail with
+        {
+            Frames = [.. filters.Select((filter, index) => FrameAt(detail.SessionDate, index + 1, 2.1d) with { FilterUsed = filter })],
+        };
+    }
+
+    // A fold is decided on one layout pass and applied by the next, so the settle runs a few.
+    private static void SettleFolds()
+    {
+        for (var pass = 0; pass < 4; pass++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static (Window Window, MetricChartView View) ShowCompact(SessionChartViewModel chart, double width)
+    {
+        var view = new MetricChartView { DataContext = chart, IsCompact = true };
+        view.Classes.Add("fills");
+        var window = new Window { Width = width, Height = 300, Content = view };
+        window.Show();
+        SettleFolds();
+        return (window, view);
+    }
+
+    // Every pill, menu button and glyph the row shows sits on the row's one line, inside its width.
+    private static void AssertOneLine(MetricChartView view)
+    {
+        var row = view.GetControl<WrapPanel>("PillRow");
+        var pill = view.GetControl<ToggleButton>("GuidingPill");
+        Assert.True(pill.IsEffectivelyVisible, "the Guiding pill is not shown");
+        Assert.Equal(pill.Bounds.Height, row.Bounds.Height, 0.5);
+        foreach (var control in row.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible))
+        {
+            var box = new Rect(control.TranslatePoint(default, row)!.Value, control.Bounds.Size);
+            Assert.True(box.Top >= -0.5 && box.Bottom <= row.Bounds.Height + 0.5, $"{control.Name ?? control.GetType().Name} spans {box.Top} to {box.Bottom} in a row of {row.Bounds.Height}");
+            Assert.True(box.Right <= row.Bounds.Width + 0.5, $"{control.Name ?? control.GetType().Name} ends at {box.Right} in a row of {row.Bounds.Width}");
+        }
+    }
+
+    [AvaloniaFact]
+    public void Compact_OnAWideLine_KeepsBothStripsAsPills_InNoCardOfItsOwn()
+    {
+        // Red if the compact form folds a strip it has room for, keeps the chart's own card inside
+        // its host's, or leaves its pills at the full size.
+        ChartTheme.Apply();
+        using var chart = new SessionChartViewModel(SessionWithFrames(), Selection());
+        var (window, view) = ShowCompact(chart, 1400);
+
+        Assert.False(view.SeriesInMenu);
+        Assert.False(view.ScopeInMenu);
+        Assert.True(view.GetControl<ItemsControl>("MetricPills").IsEffectivelyVisible);
+        Assert.True(view.GetControl<ItemsControl>("FilterPills").IsEffectivelyVisible);
+        Assert.False(view.GetControl<Button>("MetricsMenu").IsVisible);
+        Assert.False(view.GetControl<Button>("FiltersMenu").IsVisible);
+        Assert.DoesNotContain("card", view.GetControl<Border>("ChartCard").Classes);
+        var pills = view.GetControl<WrapPanel>("PillRow").GetVisualDescendants().OfType<ToggleButton>().Where(pill => pill.IsEffectivelyVisible).ToList();
+        Assert.NotEmpty(pills);
+        Assert.All(pills, pill => Assert.Contains("compact", pill.Classes));
+        Assert.All(pills, pill => Assert.Equal(22d, pill.Bounds.Height, 0.5));
+        AssertOneLine(view);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheOverlaidChart_OutsideTheCompactForm_KeepsItsCardAndItsFullPills()
+    {
+        ChartTheme.Apply();
+        using var chart = new SessionChartViewModel(SessionWithFrames(), Selection());
+        var view = new MetricChartView { DataContext = chart };
+        var window = Show(view);
+
+        Assert.Contains("card", view.GetControl<Border>("ChartCard").Classes);
+        Assert.False(view.SeriesInMenu);
+        var pill = view.GetControl<ToggleButton>("GuidingPill");
+        Assert.DoesNotContain("compact", pill.Classes);
+        Assert.Equal(26d, pill.Bounds.Height, 0.5);
+        Assert.True(double.IsPositiveInfinity(view.GetControl<WrapPanel>("PillRow").MaxHeight));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Compact_OnALineTooShortForBothStrips_FoldsTheSeriesIntoOneMenu_AndStaysOnOneLine()
+    {
+        // Red if the pills wrap to a second line when the line cannot hold them, or the series
+        // can no longer be reached there. Bare, with nothing docked at its end, the line holds
+        // five series and two filters down to some 500 pixels; the lane's own header, with its
+        // map and chevron, folds at the 682 pixel right-region floor (ModesLayoutViewTests).
+        ChartTheme.Apply();
+        using var chart = new SessionChartViewModel(SessionWithFrames(), Selection());
+        var (window, view) = ShowCompact(chart, 440);
+
+        Assert.True(view.SeriesInMenu);
+        Assert.False(view.ScopeInMenu);
+        Assert.False(view.GetControl<ItemsControl>("MetricPills").IsVisible);
+        Assert.True(view.GetControl<Button>("MetricsMenu").IsEffectivelyVisible);
+        Assert.True(view.GetControl<ItemsControl>("FilterPills").IsEffectivelyVisible);
+        AssertOneLine(view);
+
+        // Widened again, the strip is pills again.
+        window.Width = 1400;
+        SettleFolds();
+        Assert.False(view.SeriesInMenu);
+        Assert.True(view.GetControl<ItemsControl>("MetricPills").IsEffectivelyVisible);
+        AssertOneLine(view);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Compact_WithMoreFiltersThanTheLineHolds_FoldsTheScopeIntoAMenuToo()
+    {
+        // Red if a night of seven filters wraps the header line at the right-region floor.
+        ChartTheme.Apply();
+        using var chart = new SessionChartViewModel(SessionWithFilters(ManyFilters.Skip(1)), Selection(filters: ManyFilters));
+        var (window, view) = ShowCompact(chart, 682);
+
+        Assert.True(view.GetControl<ItemsControl>("FilterPills").ItemCount >= 6, $"{view.GetControl<ItemsControl>("FilterPills").ItemCount} filter pills, too few for the case");
+        Assert.True(view.SeriesInMenu);
+        Assert.True(view.ScopeInMenu);
+        Assert.False(view.GetControl<ItemsControl>("FilterPills").IsVisible);
+        Assert.True(view.GetControl<Button>("FiltersMenu").IsEffectivelyVisible);
+        AssertOneLine(view);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Compact_TheTwoMenus_ListEveryEntryWithACheckMark_OnThePillsOwnToggles()
+    {
+        // Red if a series or a filter cannot be turned on or off from its menu, or the menu's
+        // check mark and the pill's state are two things.
+        ChartTheme.Apply();
+        using var chart = new SessionChartViewModel(SessionWithFilters(ManyFilters.Skip(1)), Selection(filters: ManyFilters));
+        var (window, view) = ShowCompact(chart, 682);
+
+        var series = view.GetControl<Button>("MetricsMenu");
+        series.Flyout!.ShowAt(series);
+        SettleFolds();
+        var list = (ItemsControl)((Flyout)series.Flyout).Content!;
+        var checks = list.GetVisualDescendants().OfType<CheckBox>().ToList();
+        Assert.Equal(chart.MetricPills.Count, checks.Count);
+        Assert.Equal(chart.MetricPills.Select(pill => (bool?)pill.Toggle.IsSelected), checks.Select(check => check.IsChecked));
+        Assert.Equal(
+            chart.MetricPills.Select(pill => pill.Toggle.Label),
+            checks.Select(check => check.GetVisualDescendants().OfType<TextBlock>().Single().Text));
+
+        var first = chart.MetricPills[0].Toggle;
+        var was = first.IsSelected;
+        checks[0].IsChecked = !was;
+        Assert.Equal(!was, first.IsSelected);
+        first.IsSelected = was;
+        Assert.Equal(was, checks[0].IsChecked);
+        series.Flyout.Hide();
+
+        var scope = view.GetControl<Button>("FiltersMenu");
+        scope.Flyout!.ShowAt(scope);
+        SettleFolds();
+        var filters = ((ItemsControl)((Flyout)scope.Flyout).Content!).GetVisualDescendants().OfType<CheckBox>().ToList();
+        Assert.Equal(chart.Selection.Filters.Count, filters.Count);
+        Assert.Equal(chart.Selection.Filters.Select(filter => (bool?)filter.IsSelected), filters.Select(check => check.IsChecked));
+        var last = chart.Selection.Filters[^1];
+        filters[^1].IsChecked = !last.IsSelected;
+        Assert.Equal(filters[^1].IsChecked, last.IsSelected);
+        scope.Flyout.Hide();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Compact_WithItsBodyClosed_IsItsHeaderLineAlone()
+    {
+        // Red if a folded lane still draws its plot, its empty state or its guiding line, or loses
+        // the pills that are its header.
+        ChartTheme.Apply();
+        using var chart = new SessionChartViewModel(SessionWithFrames(), Selection());
+        var (window, view) = ShowCompact(chart, 1400);
+        view.VerticalAlignment = VerticalAlignment.Top;
+        view.HeaderEnd = new Button { Name = "End", Content = "end" };
+        SettleFolds();
+        Assert.True(view.GetControl<Border>("PlotHost").IsEffectivelyVisible);
+
+        view.IsBodyOpen = false;
+        SettleFolds();
+
+        Assert.False(view.GetControl<Border>("PlotHost").IsEffectivelyVisible);
+        Assert.False(view.GetControl<Grid>("Body").IsVisible);
+        Assert.True(view.GetControl<ToggleButton>("GuidingPill").IsEffectivelyVisible);
+        var header = view.GetControl<Grid>("Header");
+        Assert.Equal(header.Bounds.Height, view.Bounds.Height, 0.5);
+
+        // What the host docks at the line's end is past the pills, at the right edge.
+        var end = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "End");
+        var row = view.GetControl<WrapPanel>("PillRow");
+        Assert.True(end.TranslatePoint(default, header)!.Value.X >= row.Bounds.Right - 0.5, "the header's end content overlaps the pill row");
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void MetricChartView_PillRow_HoldsBothPillStrips()
     {

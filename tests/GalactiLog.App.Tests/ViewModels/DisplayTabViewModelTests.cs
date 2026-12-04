@@ -4,6 +4,8 @@ using GalactiLog.App.Theme;
 using GalactiLog.App.ViewModels;
 using GalactiLog.App.ViewModels.Dashboard;
 using GalactiLog.App.ViewModels.Settings;
+using GalactiLog.App.ViewModels.TargetDetail;
+using GalactiLog.Core.Metrics;
 using GalactiLog.Core.Settings;
 using Xunit;
 
@@ -82,7 +84,8 @@ public class DisplayTabViewModelTests
         DisplaySettings? display = null,
         GraphSettings? graph = null,
         Action<string>? applyTheme = null,
-        Action<string>? applyFont = null)
+        Action<string>? applyFont = null,
+        Func<FakeStore, DisplayColumnWriter, TargetPageState>? targetPage = null)
     {
         var store = new FakeStore();
         if (general is not null)
@@ -117,7 +120,8 @@ public class DisplayTabViewModelTests
             dashboardColumns: dashboard.Columns,
             toggleDashboardColumn: column => dashboard.ToggleColumnCommand.Execute(column),
             post: action => action(),
-            applyFont: applyFont ?? (_ => { }));
+            applyFont: applyFont ?? (_ => { }),
+            targetPage: targetPage?.Invoke(store, columns));
 
         await Settle(tab, columns).ConfigureAwait(false);
         return new Harness(tab, store, columns, graphWriter, dashboard);
@@ -1040,5 +1044,127 @@ public class DisplayTabViewModelTests
                 harness.Tab.Dispose();
             }
         }
+    }
+
+    // ---- the Defaults card's grade axes ----------------------------------------------------------
+    //
+    // The three boxes are projections of the target page's own holder, which is what writes the
+    // key and what every live frame table follows, so the tab holds no second copy of the default.
+
+    // The holder as the host registers it: seeded from the stored document and writing through
+    // the one chain over it.
+    private static TargetPageState HolderOver(FakeStore store, DisplayColumnWriter columns)
+        => new(store.GetDisplay().TargetPage, columns.Write);
+
+    private static (bool Stars, bool Hfr, bool Eccentricity) GradeBoxes(DisplayTabViewModel tab)
+        => (tab.GradeByStars, tab.GradeByHfr, tab.GradeByEccentricity);
+
+    private static (bool Stars, bool Hfr, bool Eccentricity) GradeBoxesEnabled(DisplayTabViewModel tab)
+        => (tab.CanToggleGradeByStars, tab.CanToggleGradeByHfr, tab.CanToggleGradeByEccentricity);
+
+    [Fact]
+    public async Task GradeAxes_AFreshProfile_HasAllThreeChecked()
+    {
+        var harness = await CreateAsync(targetPage: HolderOver);
+
+        Assert.Equal((true, true, true), GradeBoxes(harness.Tab));
+        Assert.Equal((true, true, true), GradeBoxesEnabled(harness.Tab));
+    }
+
+    [Fact]
+    public async Task GradeAxes_ShowTheStoredDefault()
+    {
+        var harness = await CreateAsync(
+            display: new DisplaySettings { TargetPage = new TargetPageSettings { GradeAxes = "hfr,eccentricity" } },
+            targetPage: HolderOver);
+
+        Assert.Equal((false, true, true), GradeBoxes(harness.Tab));
+    }
+
+    [Fact]
+    public async Task GradeAxes_AToggleSavesAtOnce_AndKeepsTheRestOfTheDocument()
+    {
+        // Red if the box waits for Save changes, or the write replaces target_page from a
+        // snapshot and drops a key written since.
+        var harness = await CreateAsync(
+            display: new DisplaySettings { TargetPage = new TargetPageSettings { GradingBaseline = "rig" } },
+            targetPage: HolderOver);
+        var raised = new List<string>();
+        harness.Tab.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? "");
+        harness.Store.SaveDisplay(harness.Store.GetDisplay() with
+        {
+            TargetPage = harness.Store.GetDisplay().TargetPage with { FrameListMode = "bad" },
+        });
+
+        harness.Tab.ToggleDefaultGradeAxisCommand.Execute(GradeAxes.Stars);
+        await Settle(harness);
+
+        Assert.Equal((false, true, true), GradeBoxes(harness.Tab));
+        Assert.Contains(nameof(DisplayTabViewModel.GradeByStars), raised);
+        var stored = harness.Store.GetDisplay().TargetPage;
+        Assert.Equal("hfr,eccentricity", stored.GradeAxes);
+        Assert.Equal("rig", stored.GradingBaseline);
+        Assert.Equal("bad", stored.FrameListMode);
+
+        // Not a staged change: the save bar has nothing to save.
+        Assert.False(harness.Tab.SaveGroupsCommand.CanExecute(null));
+
+        harness.Tab.ToggleDefaultGradeAxisCommand.Execute(GradeAxes.Stars);
+        await Settle(harness);
+        Assert.Equal("stars,hfr,eccentricity", harness.Store.GetDisplay().TargetPage.GradeAxes);
+    }
+
+    [Fact]
+    public async Task GradeAxes_TheLastCheckedBoxIsDisabled_AndCannotBeRemoved()
+    {
+        var harness = await CreateAsync(targetPage: HolderOver);
+        var tab = harness.Tab;
+
+        tab.ToggleDefaultGradeAxisCommand.Execute(GradeAxes.Stars);
+        tab.ToggleDefaultGradeAxisCommand.Execute(GradeAxes.Eccentricity);
+
+        Assert.Equal((false, true, false), GradeBoxes(tab));
+        Assert.Equal((true, false, true), GradeBoxesEnabled(tab));
+
+        // The rule is in the command's body too: executed directly it changes and writes nothing.
+        await Settle(harness);
+        var saves = harness.Store.DisplaySaves;
+        tab.ToggleDefaultGradeAxisCommand.Execute(GradeAxes.Hfr);
+        await Settle(harness);
+
+        Assert.Equal((false, true, false), GradeBoxes(tab));
+        Assert.Equal(saves, harness.Store.DisplaySaves);
+        Assert.Equal("hfr", harness.Store.GetDisplay().TargetPage.GradeAxes);
+    }
+
+    [Fact]
+    public async Task GradeAxes_AreTheTargetPagesOwnHolder_InBothDirections()
+    {
+        // One live copy of the default: a box ticked here reaches the holder a frame table
+        // follows, and a change made to the holder elsewhere repaints the boxes.
+        TargetPageState? holder = null;
+        var harness = await CreateAsync(targetPage: (store, columns) => holder = HolderOver(store, columns));
+        var changes = 0;
+        holder!.GradeAxesChanged += () => changes++;
+
+        harness.Tab.ToggleDefaultGradeAxisCommand.Execute(GradeAxes.Hfr);
+
+        Assert.Equal(GradeAxes.Stars | GradeAxes.Eccentricity, holder.DefaultGradeAxes);
+        Assert.Equal(1, changes);
+
+        var raised = new List<string>();
+        harness.Tab.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? "");
+        holder.DefaultGradeAxes = GradeAxes.Eccentricity;
+
+        Assert.Equal((false, false, true), GradeBoxes(harness.Tab));
+        Assert.Equal((true, true, false), GradeBoxesEnabled(harness.Tab));
+        Assert.Contains(nameof(DisplayTabViewModel.GradeByStars), raised);
+        Assert.Contains(nameof(DisplayTabViewModel.CanToggleGradeByEccentricity), raised);
+
+        // A disposed tab lets go of the holder, which outlives it.
+        harness.Tab.Dispose();
+        raised.Clear();
+        holder.DefaultGradeAxes = GradeAxes.All;
+        Assert.Empty(raised);
     }
 }

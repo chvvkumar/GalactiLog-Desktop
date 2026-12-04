@@ -28,9 +28,26 @@ public sealed record NightTick(
 /// <param name="Label">"22:00" or "10 PM" per <c>general.use_24h_time</c>.</param>
 public sealed record AxisTick(double Fraction, string Label);
 
+/// <summary>The whole astronomical night in miniature, with the capture window the timeline and
+/// the chart span marked on it. Every position is a fraction of the whole-night domain: the
+/// earlier of dusk and the first frame to the later of dawn and the last frame, widened to the
+/// enclosing hours.</summary>
+/// <param name="Bands">The astronomical-night bands, one per night.</param>
+/// <param name="Windows">The capture windows, one per night that has a dated frame.</param>
+/// <param name="Marks">The two-hourly marks and their clock labels; empty over several nights.</param>
+/// <param name="ToolTipText">The night and the capture window in words.</param>
+/// <param name="Minutes">The domain's length, which is a night's share of a stitched overview.</param>
+public sealed record NightOverview(
+    IReadOnlyList<(double Start, double End)> Bands,
+    IReadOnlyList<(double Start, double End)> Windows,
+    IReadOnlyList<AxisTick> Marks,
+    string ToolTipText,
+    double Minutes);
+
 /// <summary>
-/// The comp's signature graphic: one night drawn dusk to dawn, one tick per exposure in its
-/// filter's ink, outliers taller and in the worse ink, the astronomical-night band behind it.
+/// The comp's signature graphic: one night's capture window, first frame to last, one tick per
+/// exposure in its filter's ink, outliers taller and in the worse ink, the astronomical-night band
+/// behind it. The whole night is <see cref="Overview"/>, which the lane's header draws small.
 /// It replaces the frame-index chart as the session's first graphic (P12 direction), so it is
 /// deliberately not a LiveCharts series: a chart control per session would pay a chart's whole
 /// layout cost to draw a few hundred one-pixel lines.
@@ -54,9 +71,22 @@ public sealed class NightStripViewModel
     /// strip, which is a comfortable target for a 1.4 px tick.</summary>
     public const double HitFraction = 0.004d;
 
-    /// <summary>Axis marks fall on the hour, every this many hours, strictly inside the domain.
-    /// The comp's strip runs 18:00 to 06:00 and marks 20:00, 22:00, 00:00, 02:00 and 04:00.</summary>
-    private const int AxisHourStep = 2;
+    /// <summary>The whole-night overview marks every this many minutes, on the even hour.</summary>
+    private const int OverviewStepMinutes = 120;
+
+    /// <summary>The steps an axis mark can fall on, in minutes from midnight. The axis takes the
+    /// finest one that leaves at most <see cref="MostAxisMarks"/> marks, so a ninety-minute
+    /// session is marked every half hour and a whole night every two hours.</summary>
+    private static readonly int[] AxisStepsMinutes = [5, 10, 15, 30, 60, OverviewStepMinutes];
+
+    private const int MostAxisMarks = 6;
+
+    /// <summary>The margin either side of the capture window, as a share of the first frame to
+    /// the last, so a tick never sits on the edge.</summary>
+    public const double WindowMarginShare = 0.025d;
+
+    /// <summary>The least margin, which is all a single frame has.</summary>
+    public static readonly TimeSpan WindowMarginFloor = TimeSpan.FromMinutes(1);
 
     // The two clock formats live on SessionTimeFormat, which is the one renderer of a clock time
     // on this page (coordinator item 1). An axis mark and a frame table Time cell cannot disagree
@@ -98,12 +128,18 @@ public sealed class NightStripViewModel
         var duskOrNull = HasBand ? Unspecified(bounds!.Value.Dusk) : (DateTime?)null;
         var dawnOrNull = HasBand ? Unspecified(bounds!.Value.Dawn) : (DateTime?)null;
 
-        // The axis domain: the earlier of the first tick and dusk, floored to the hour, to the
-        // later of the last tick and dawn, ceilinged to the hour, so a tick never sits on the edge.
-        var domainStart = Earlier(earliestTick, duskOrNull);
-        var domainEnd = Later(latestTick, dawnOrNull);
-
-        if (domainStart is { } start && domainEnd is { } end)
+        // The axis domain is the capture window: the first dated frame to the last, with a small
+        // margin either side so a tick never sits on the edge. A night with a band and no dated
+        // frame keeps the band widened to the enclosing hours.
+        if (earliestTick is { } firstTick && latestTick is { } lastTick)
+        {
+            var margin = TimeSpan.FromTicks(Math.Max(
+                (long)((lastTick - firstTick).Ticks * WindowMarginShare),
+                WindowMarginFloor.Ticks));
+            StartLocal = firstTick - margin;
+            EndLocal = lastTick + margin;
+        }
+        else if (duskOrNull is { } start && dawnOrNull is { } end)
         {
             StartLocal = FloorToHour(start);
             EndLocal = CeilingToHour(end);
@@ -140,7 +176,7 @@ public sealed class NightStripViewModel
             Bands = [(BandStartFraction, BandEndFraction)];
         }
 
-        AxisTicks = BuildAxisTicks(StartLocal, EndLocal, span, use24Hour);
+        AxisTicks = BuildAxisTicks(StartLocal, EndLocal, span, AxisStep(span), use24Hour);
         AxisLabelTicks = AxisTicks.Count > 0 || span <= 0d
             ? AxisTicks
             : [new(0d, Clock(StartLocal, use24Hour)), new(1d, Clock(EndLocal, use24Hour))];
@@ -164,6 +200,21 @@ public sealed class NightStripViewModel
             LastLabel = "last " + _lastClock;
             LastFraction = FractionOf(last, StartLocal, span);
         }
+
+        // The whole night, for the lane header: only a night with both a band and a dated frame
+        // has a capture window to place on one.
+        if (earliestTick is { } earliest && latestTick is { } latest && duskOrNull is { } dusk && dawnOrNull is { } dawn)
+        {
+            var nightStart = FloorToHour(earliest < dusk ? earliest : dusk);
+            var nightEnd = CeilingToHour(latest > dawn ? latest : dawn);
+            var night = (nightEnd - nightStart).TotalMinutes;
+            Overview = new NightOverview(
+                [(FractionOf(dusk, nightStart, night), FractionOf(dawn, nightStart, night))],
+                [(FractionOf(StartLocal, nightStart, night), FractionOf(EndLocal, nightStart, night))],
+                BuildAxisTicks(nightStart, nightEnd, night, OverviewStepMinutes, use24Hour),
+                $"Astronomical night {Clock(dusk, use24Hour)} to {Clock(dawn, use24Hour)}; frames {_firstClock} to {_lastClock}",
+                night);
+        }
     }
 
     /// <summary>The stitched strip (Phase 25 R5): the members' ticks, bands, marks and labels
@@ -177,7 +228,7 @@ public sealed class NightStripViewModel
         var members = nights.Where(night => night.Strip.LaneAxis is not null).OrderBy(night => night.Night).ToArray();
         if (members.Length == 0)
         {
-            return new NightStripViewModel(null, [], [], [], [], 0, "", 0d, "", 0d);
+            return new NightStripViewModel(null, [], [], [], [], 0, "", 0d, "", 0d, null);
         }
 
         var axis = NightLaneAxis.Stitched([.. members.Select(night => (night.Night, night.Strip.LaneAxis!))]);
@@ -223,7 +274,33 @@ public sealed class NightStripViewModel
             }
         }
 
-        return new NightStripViewModel(axis, ticks, bands, axisTicks, labelTicks, outliers, firstLabel, firstFraction, lastLabel, lastFraction);
+        return new NightStripViewModel(
+            axis, ticks, bands, axisTicks, labelTicks, outliers, firstLabel, firstFraction, lastLabel, lastFraction,
+            StitchedOverview([.. members.Select(night => night.Strip.Overview)]));
+    }
+
+    // The members' whole nights side by side, each a share by its length. A member with no
+    // overview has no whole night to draw, and the set then has none.
+    private static NightOverview? StitchedOverview(IReadOnlyList<NightOverview?> nights)
+    {
+        if (nights.Count == 0 || nights.Any(night => night is null))
+        {
+            return null;
+        }
+
+        var total = nights.Sum(night => night!.Minutes);
+        var bands = new List<(double Start, double End)>();
+        var windows = new List<(double Start, double End)>();
+        var from = 0d;
+        foreach (var night in nights)
+        {
+            var share = total <= 0d ? 0d : night!.Minutes / total;
+            bands.AddRange(night!.Bands.Select(band => (from + (band.Start * share), from + (band.End * share))));
+            windows.AddRange(night.Windows.Select(window => (from + (window.Start * share), from + (window.End * share))));
+            from += share;
+        }
+
+        return new NightOverview(bands, windows, [], $"{nights.Count} nights, each with its frames marked", total);
     }
 
     private NightStripViewModel(
@@ -236,9 +313,11 @@ public sealed class NightStripViewModel
         string firstLabel,
         double firstFraction,
         string lastLabel,
-        double lastFraction)
+        double lastFraction,
+        NightOverview? overview)
     {
         LaneAxis = axis;
+        Overview = overview;
         StartLocal = axis?.StartLocal ?? default;
         EndLocal = axis?.EndLocal ?? default;
         Ticks = ticks;
@@ -264,14 +343,18 @@ public sealed class NightStripViewModel
     private readonly string _firstClock = "";
     private readonly string _lastClock = "";
 
-    /// <summary>Capture time of the first dated frame, or the band's dusk if that is earlier,
-    /// floored to the enclosing hour. Equal to <see cref="EndLocal"/> when the night has neither
-    /// a dated frame nor a band.</summary>
+    /// <summary>Capture time of the first dated frame less the window's margin; the band's dusk
+    /// floored to the hour on a night with no dated frame. Equal to <see cref="EndLocal"/> when
+    /// the night has neither a dated frame nor a band.</summary>
     public DateTime StartLocal { get; }
 
-    /// <summary>Capture time of the last dated frame, or the band's dawn if that is later,
-    /// ceilinged to the enclosing hour.</summary>
+    /// <summary>Capture time of the last dated frame plus the window's margin; the band's dawn
+    /// ceilinged to the hour on a night with no dated frame.</summary>
     public DateTime EndLocal { get; }
+
+    /// <summary>The whole astronomical night with this strip's capture window marked on it, or
+    /// null when the night has no band or no dated frame.</summary>
+    public NightOverview? Overview { get; }
 
     /// <summary>One tick per dated frame, in capture order. Shorter than the frame list when a
     /// frame carries no capture time; see the type remarks.</summary>
@@ -296,8 +379,8 @@ public sealed class NightStripViewModel
     /// <summary>The axis' night boundaries, empty on a single night.</summary>
     public IReadOnlyList<LaneBoundary> Boundaries { get; } = [];
 
-    /// <summary>Hour marks on the axis, every two hours on the hour strictly inside the domain,
-    /// each with its label.</summary>
+    /// <summary>Clock marks on the axis, strictly inside the domain, each with its label: every
+    /// two hours over a whole night, down to every five minutes over a short session.</summary>
     public IReadOnlyList<AxisTick> AxisTicks { get; }
 
     /// <summary>The marks that carry a clock label: <see cref="AxisTicks"/>, or the night's two
@@ -419,6 +502,7 @@ public sealed class NightStripViewModel
         DateTime start,
         DateTime end,
         double span,
+        int stepMinutes,
         bool use24Hour)
     {
         if (span <= 0d)
@@ -428,26 +512,20 @@ public sealed class NightStripViewModel
 
         var marks = new List<AxisTick>();
 
-        // The first whole hour after the start, advanced to the next even hour, then every two
-        // hours until the end. Strictly inside, so a domain shorter than the step yields none.
-        var mark = CeilingToHour(start);
-        if (mark <= start)
-        {
-            mark = mark.AddHours(1);
-        }
-
-        while (mark.Hour % AxisHourStep != 0)
-        {
-            mark = mark.AddHours(1);
-        }
-
-        for (; mark < end; mark = mark.AddHours(AxisHourStep))
+        // The first multiple of the step, counted from midnight, after the start, then every step
+        // until the end. Strictly inside, so a domain shorter than the step can yield none.
+        var mark = start.Date.AddMinutes((Math.Floor(start.TimeOfDay.TotalMinutes / stepMinutes) + 1d) * stepMinutes);
+        for (; mark < end; mark = mark.AddMinutes(stepMinutes))
         {
             marks.Add(new AxisTick(FractionOf(mark, start, span), Clock(mark, use24Hour)));
         }
 
         return marks;
     }
+
+    // The finest step that leaves the axis no more marks than it can label; two hours at most.
+    private static int AxisStep(double span)
+        => AxisStepsMinutes.FirstOrDefault(step => span / step <= MostAxisMarks, AxisStepsMinutes[^1]);
 
     private static double FractionOf(DateTime local, DateTime start, double span)
         => span <= 0d
@@ -461,12 +539,6 @@ public sealed class NightStripViewModel
 
     private static DateTime Unspecified(DateTime value)
         => DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
-
-    private static DateTime? Earlier(DateTime? left, DateTime? right)
-        => left is { } a ? (right is { } b && b < a ? b : a) : right;
-
-    private static DateTime? Later(DateTime? left, DateTime? right)
-        => left is { } a ? (right is { } b && b > a ? b : a) : right;
 
     private static DateTime FloorToHour(DateTime value)
         => new(value.Year, value.Month, value.Day, value.Hour, 0, 0, DateTimeKind.Unspecified);

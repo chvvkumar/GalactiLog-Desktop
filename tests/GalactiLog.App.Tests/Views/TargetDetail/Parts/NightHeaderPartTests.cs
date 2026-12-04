@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using GalactiLog.App.Services;
 using GalactiLog.App.Tests.TestSupport;
 using GalactiLog.App.ViewModels.CustomColumns;
@@ -86,6 +87,39 @@ public class NightHeaderPartTests
         // renders because it never needed the query.
         Assert.True(part.Named<ContentControl>("FailureCallout").IsVisible);
         Assert.Contains("Night of 2025-12-07", VisibleTexts(part));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1600d)]
+    [InlineData(420d)]
+    public void NightHeaderPart_IsOneLine_AtAnyWidth_WithTheFactsCutShortAndWholeInTheirToolTip(double width)
+    {
+        // Red if a narrow pane wraps the night's line onto a second row, cuts the title instead
+        // of the facts, or leaves the cut facts with nowhere to be read in full; or if the loading
+        // and failure lines take room while they have nothing to say.
+        using var harness = Cards.Create();
+        harness.Card.IsExpanded = true;
+        harness.Settle();
+        var part = new NightHeaderPart { DataContext = harness.Card, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Show(part, width);
+
+        var title = part.Named<TextBlock>("NightHeader");
+        var facts = part.Named<TextBlock>("FactsLine");
+        Assert.False(part.Named<Control>("LoadingIndicator").IsVisible);
+        Assert.False(part.Named<Control>("FailureCallout").IsVisible);
+        Assert.Equal(harness.Card.FactsLineText, facts.Text);
+        Assert.Equal(harness.Card.FactsLineText, ToolTip.GetTip(facts));
+        Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, facts.TextTrimming);
+        Assert.Single(facts.TextLayout.TextLines);
+        Assert.Single(title.TextLayout.TextLines);
+        Assert.False(title.TextLayout.TextLines[0].HasCollapsed, "the title is cut");
+        Assert.Equal(width < 600d, facts.TextLayout.TextLines[0].HasCollapsed);
+        Assert.True(facts.Bounds.Right <= part.Bounds.Width + 0.5, $"the facts end at {facts.Bounds.Right} in a part of {part.Bounds.Width}");
+
+        // One line: the part is as tall as its tallest glyph on that line, and no taller.
+        var line = part.GetVisualDescendants().OfType<Grid>().First();
+        Assert.Equal(line.Bounds.Height, part.Bounds.Height, 0.5);
+        Assert.True(part.Bounds.Height <= 28d, $"the night header is {part.Bounds.Height} tall");
     }
 
     [Fact]

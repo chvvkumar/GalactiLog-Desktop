@@ -39,6 +39,8 @@ public class MigrationTests
         "mosaic_panels",
         "mosaic_panel_sessions",
         "mosaic_suggestions",
+        // Migration 0009 (SessionGradeAxes): a night's own grade axes.
+        "session_grade_axes",
         "__EFMigrationsHistory",
         // EF Core 10 adds this internal table to serialize concurrent migration runs.
         // Not part of design-spec 5; a runtime detail of the migrations infrastructure.
@@ -52,6 +54,7 @@ public class MigrationTests
         "IX_targets_catalog_id_normalized",
         "IX_target_catalog_memberships_target_id_catalog_name",
         "IX_session_notes_target_id_session_date",
+        "IX_session_grade_axes_target_id_session_date",
     };
 
     [Fact]
@@ -84,6 +87,7 @@ public class MigrationTests
         AssertIndexIsUnique(connectionString, "IX_targets_catalog_id_normalized");
         AssertIndexIsUnique(connectionString, "IX_target_catalog_memberships_target_id_catalog_name");
         AssertIndexIsUnique(connectionString, "IX_session_notes_target_id_session_date");
+        AssertIndexIsUnique(connectionString, "IX_session_grade_axes_target_id_session_date");
 
         // Migration 0002 (PartialUniqueTargetIndexes, review ruling item 13): the two unique
         // indexes on `targets` are PARTIAL on merged_into_id IS NULL, so a merged-away target

@@ -10,8 +10,10 @@ using GalactiLog.App.ViewModels.TargetDetail;
 namespace GalactiLog.App.Controls;
 
 /// <summary>
-/// Phase 12's signature graphic: one observing night drawn dusk to dawn, one tick per exposure in
-/// its filter's ink, outliers taller and in the worse ink, the astronomical-night band behind it.
+/// Phase 12's signature graphic: one night's capture window, first frame to last, one tick per
+/// exposure in its filter's ink, outliers taller and in the worse ink, the astronomical-night band
+/// behind it. The full form stands alone at 72 pixels; the compact form sits under a chart as its
+/// time axis.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -47,32 +49,55 @@ public sealed class NightStrip : Control
     // Internal rather than private: Task 7's active-tick case asserts "past the band at both
     // ends" against the band's own edges, not against a literal copy of them (brief section 6.2).
     internal const double BandTop = 10d;
-    private const double BandHeight = 34d;
     internal const double AxisY = 44d;
-    private const double TickTop = 26d;
-    private const double TickBottom = 42d;
     private const double TickWidth = 1.4d;
-    private const double OutlierTop = 14d;
     private const double OutlierWidth = 2d;
-    private const double AxisTickBottom = 49d;
     private const double AxisPenWidth = 1d;
-    private const double AxisLabelBaseline = 64d;
     private const double EdgeLabelBaseline = 10d;
     private const double LabelSize = 12d;
 
-    // "Past the band at both ends": the band runs BandTop (10) to AxisY
-    // (44), so the active tick has to clear both, and the two figures below are the band's own
-    // edges pushed out by 4 rather than two new numbers picked on their own. ActiveWidth matches
-    // the spec's "2 pixels wide", the same width the outlier tick already uses.
-    private const double ActiveTop = BandTop - 4d;
-    private const double ActiveBottom = AxisY + 4d;
-    private const double ActiveWidth = 2d;
+    /// <summary>The compact form's height: the ticks, the axis and its clock labels, with no
+    /// line above the band for the first, last and band labels.</summary>
+    internal const double CompactHeight = 44d;
 
-    // The caret sits where the hour ticks already end (AxisTickBottom) and drops the same 5 px an
-    // hour tick drops below the axis (AxisTickBottom - AxisY), so its size is read off the strip's
-    // own axis geometry rather than invented. Its half width borrows the outlier tick's own width.
-    private const double CaretTop = AxisTickBottom;
-    private const double CaretHeight = AxisTickBottom - AxisY;
+    // The vertical figures of one form. The band runs from BandTop to the axis; the active tick
+    // goes "past the band at both ends", so its two ends are the band's own edges pushed out by
+    // ActiveOvershoot rather than two new numbers; the caret sits where the hour marks end and
+    // drops as far as a mark drops below the axis, so its size is read off the axis geometry.
+    private readonly record struct Metrics(
+        double Height,
+        double BandTop,
+        double AxisY,
+        double TickTop,
+        double TickBottom,
+        double OutlierTop,
+        double AxisTickBottom,
+        double AxisLabelBaseline)
+    {
+        public double BandHeight => AxisY - BandTop;
+
+        public double ActiveTop => BandTop - ActiveOvershoot;
+
+        public double ActiveBottom => AxisY + ActiveOvershoot;
+
+        public double CaretTop => AxisTickBottom;
+
+        public double CaretHeight => AxisTickBottom - AxisY;
+    }
+
+    private const double ActiveOvershoot = 4d;
+
+    private static readonly Metrics Full = new(StripHeight, BandTop, AxisY, 26d, 42d, 14d, 49d, 64d);
+
+    // The same strip with the label line above the band taken out and the band shortened: a
+    // 12 pixel tick over an axis at 24, its marks to 28 and the clock labels under them.
+    private static readonly Metrics Compact = new(CompactHeight, 4d, 24d, 10d, 22d, 4d, 28d, 40d);
+
+    private Metrics Geometry => IsCompact ? Compact : Full;
+
+    // ActiveWidth matches the spec's "2 pixels wide", the width the outlier tick already uses;
+    // the caret's half width borrows it too.
+    private const double ActiveWidth = 2d;
     private const double CaretHalfWidth = OutlierWidth;
 
     public static readonly StyledProperty<NightStripViewModel?> ModelProperty =
@@ -119,8 +144,9 @@ public sealed class NightStrip : Control
             OutlierBrushProperty,
             FirstLastLabelBrushProperty,
             ActiveBrushProperty,
-            LaneAxisProperty);
-        AffectsMeasure<NightStrip>(ModelProperty);
+            LaneAxisProperty,
+            IsCompactProperty);
+        AffectsMeasure<NightStrip>(ModelProperty, IsCompactProperty);
     }
 
     public NightStrip()
@@ -194,6 +220,18 @@ public sealed class NightStrip : Control
         set => SetValue(LaneAxisProperty, value);
     }
 
+    /// <summary>The compact form, for a strip that sits under a chart as its time axis: the
+    /// ticks, the band, the axis and its clock labels at <see cref="CompactHeight"/>, without
+    /// the first, last and band labels the full form writes above the band.</summary>
+    public static readonly StyledProperty<bool> IsCompactProperty =
+        AvaloniaProperty.Register<NightStrip, bool>(nameof(IsCompact));
+
+    public bool IsCompact
+    {
+        get => GetValue(IsCompactProperty);
+        set => SetValue(IsCompactProperty, value);
+    }
+
     /// <summary>The x of an axis fraction, in this control's coordinates.</summary>
     internal double X(double fraction) => Left + (fraction * AxisWidth);
 
@@ -210,10 +248,11 @@ public sealed class NightStrip : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        // A fixed 72 tall, whatever width the host offers. An infinite offer (an unbounded
-        // horizontal panel) reserves nothing rather than an infinite width; the host stretches it.
+        // A fixed height, 72 or the compact form's, whatever width the host offers. An infinite
+        // offer (an unbounded horizontal panel) reserves nothing rather than an infinite width; the
+        // host stretches it.
         var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 0d;
-        return new Size(width, StripHeight);
+        return new Size(width, Geometry.Height);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -411,23 +450,24 @@ public sealed class NightStrip : Control
     internal TickGeometry GeometryFor(NightTick tick)
     {
         var x = X(tick.Fraction);
+        var geometry = Geometry;
 
         if (tick.FrameIndex == ActiveFrameIndex && ActiveBrush is not null)
         {
             return new TickGeometry(
-                new Rect(x - (ActiveWidth / 2d), ActiveTop, ActiveWidth, ActiveBottom - ActiveTop),
+                new Rect(x - (ActiveWidth / 2d), geometry.ActiveTop, ActiveWidth, geometry.ActiveBottom - geometry.ActiveTop),
                 ActiveBrush);
         }
 
         if (tick.IsOutlier)
         {
             return new TickGeometry(
-                new Rect(x - (OutlierWidth / 2d), OutlierTop, OutlierWidth, TickBottom - OutlierTop),
+                new Rect(x - (OutlierWidth / 2d), geometry.OutlierTop, OutlierWidth, geometry.TickBottom - geometry.OutlierTop),
                 OutlierBrush);
         }
 
         return new TickGeometry(
-            new Rect(x - (TickWidth / 2d), TickTop, TickWidth, TickBottom - TickTop),
+            new Rect(x - (TickWidth / 2d), geometry.TickTop, TickWidth, geometry.TickBottom - geometry.TickTop),
             tick.Brush);
     }
 
@@ -458,6 +498,7 @@ public sealed class NightStrip : Control
         }
 
         var typeface = new Typeface(TextElement.GetFontFamily(this));
+        var metrics = Geometry;
 
         var bandCount = 0;
         foreach (var (start, end) in model.Bands)
@@ -465,14 +506,14 @@ public sealed class NightStrip : Control
             var bandLeft = X(start);
             context.FillRectangle(
                 BandBrush ?? Brushes.Transparent,
-                new Rect(bandLeft, BandTop, X(end) - bandLeft, BandHeight));
+                new Rect(bandLeft, metrics.BandTop, X(end) - bandLeft, metrics.BandHeight));
             bandCount++;
         }
 
         LastBandCount = bandCount;
 
         var axisPen = new Pen(AxisBrush ?? Brushes.Transparent, AxisPenWidth) { LineCap = PenLineCap.Flat };
-        context.DrawLine(axisPen, new Point(X(0d), AxisY), new Point(X(1d), AxisY));
+        context.DrawLine(axisPen, new Point(X(0d), metrics.AxisY), new Point(X(1d), metrics.AxisY));
 
         // R5: every night boundary after the first is a dashed line from the band's top to the
         // axis; the first boundary is the axis' own start and carries its label alone.
@@ -481,7 +522,7 @@ public sealed class NightStrip : Control
         foreach (var boundary in model.Boundaries.Skip(1))
         {
             var x = X(boundary.Fraction);
-            context.DrawLine(boundaryPen, new Point(x, BandTop), new Point(x, AxisY));
+            context.DrawLine(boundaryPen, new Point(x, metrics.BandTop), new Point(x, metrics.AxisY));
             boundaryLines++;
         }
 
@@ -490,7 +531,7 @@ public sealed class NightStrip : Control
         foreach (var mark in model.AxisTicks)
         {
             var x = X(mark.Fraction);
-            context.DrawLine(axisPen, new Point(x, AxisY), new Point(x, AxisTickBottom));
+            context.DrawLine(axisPen, new Point(x, metrics.AxisY), new Point(x, metrics.AxisTickBottom));
         }
 
         // An end label that would overlap the one before it is dropped; the label is held inside
@@ -512,7 +553,7 @@ public sealed class NightStrip : Control
                 continue;
             }
 
-            DrawLabel(context, mark.Label, typeface, LabelBrush, centre, AxisLabelBaseline, TextAlign.Centre);
+            DrawLabel(context, mark.Label, typeface, LabelBrush, centre, metrics.AxisLabelBaseline, TextAlign.Centre);
             axisLabels.Add(mark.Label);
             clear = centre + (width / 2d);
         }
@@ -567,7 +608,9 @@ public sealed class NightStrip : Control
         // the case below green while painting in the old, wrong order. The increment now lives
         // inside DrawLabel's own ref-tracking overload, so it only ever advances at the point a
         // label actually draws.
-        if (model.Ticks.Count > 0)
+        //
+        // The compact form has no line above the band, so it writes neither edge label.
+        if (model.Ticks.Count > 0 && !IsCompact)
         {
             DrawLabel(
                 context,
@@ -613,7 +656,7 @@ public sealed class NightStrip : Control
             {
                 var geometry = GeometryFor(tick);
                 context.FillRectangle(geometry.Ink ?? Brushes.Transparent, geometry.Rect);
-                DrawActiveCaret(context, geometry.Rect.Center.X, geometry.Ink);
+                DrawActiveCaret(context, geometry.Rect.Center.X, geometry.Ink, metrics);
                 drawOrder.Add(tick);
                 activeTickOrdinal = ++sequence;
             }
@@ -634,14 +677,14 @@ public sealed class NightStrip : Control
                 typeface,
                 LabelBrush,
                 X(boundary.Fraction) + BoundaryLabelInset,
-                BoundaryLabelBaseline,
+                metrics.BandTop + LabelSize,
                 TextAlign.Left))
             {
                 bandLabels.Add(boundary.Label);
             }
         }
 
-        if (model.Bands.Count > 0)
+        if (model.Bands.Count > 0 && !IsCompact)
         {
             var widest = model.Bands.MaxBy(band => band.End - band.Start);
             if (TryDrawLabel(
@@ -661,12 +704,11 @@ public sealed class NightStrip : Control
     }
 
     private const double BoundaryLabelInset = 4d;
-    private const double BoundaryLabelBaseline = BandTop + LabelSize;
 
     // The caret: a small downward triangle on the axis beneath the active tick, in its own ink.
     // A filled StreamGeometry rather than a StaticResource path, because this control holds no
     // .axaml and every other drawn glyph on the strip is built the same way in code.
-    private static void DrawActiveCaret(DrawingContext context, double x, IBrush? ink)
+    private static void DrawActiveCaret(DrawingContext context, double x, IBrush? ink, Metrics metrics)
     {
         if (ink is null)
         {
@@ -676,9 +718,9 @@ public sealed class NightStrip : Control
         var geometry = new StreamGeometry();
         using (var figure = geometry.Open())
         {
-            figure.BeginFigure(new Point(x - CaretHalfWidth, CaretTop), isFilled: true);
-            figure.LineTo(new Point(x + CaretHalfWidth, CaretTop));
-            figure.LineTo(new Point(x, CaretTop + CaretHeight));
+            figure.BeginFigure(new Point(x - CaretHalfWidth, metrics.CaretTop), isFilled: true);
+            figure.LineTo(new Point(x + CaretHalfWidth, metrics.CaretTop));
+            figure.LineTo(new Point(x, metrics.CaretTop + metrics.CaretHeight));
             figure.EndFigure(true);
         }
 

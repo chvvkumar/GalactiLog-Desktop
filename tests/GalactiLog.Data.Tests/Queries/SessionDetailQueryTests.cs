@@ -767,6 +767,85 @@ public class SessionDetailQueryTests(ITestOutputHelper output)
         Assert.Equal(1, detail.FrameCount);
     }
 
+    // ---- a night's own grade axes --------------------------------------------------------
+
+    [Fact]
+    public void Get_GradeAxes_ReturnsTheNightsStoredSelection()
+    {
+        // Red if the third statement is not read, reads the wrong night's row, or the stored
+        // text is not parsed through the one text form.
+        using var library = Library.Empty();
+        var target = library.AddGroup("Narrowed", Hfr(2d));
+        LibrarySeeder.AddSessionGradeAxes(library.ConnectionString, target, Day, "hfr,eccentricity");
+        // A selection on the neighbouring night must not leak into this one.
+        LibrarySeeder.AddSessionGradeAxes(library.ConnectionString, target, Day.AddDays(1), "stars");
+
+        var detail = Detail(library, target);
+
+        var entry = Assert.Single(detail.GradeAxesByNight);
+        Assert.Equal(Day, entry.Key);
+        Assert.Equal(GradeAxes.Hfr | GradeAxes.Eccentricity, entry.Value);
+    }
+
+    [Fact]
+    public void Get_GradeAxes_ANightWithNoRow_IsEmpty_WithOrWithoutANote()
+    {
+        // No row means "follow the default", which the detail says by carrying no entry. The note
+        // statement sits before the axes statement, so both shapes of it are read past here.
+        using var library = Library.Empty();
+        var plain = library.AddGroup("Plain", Hfr(2d));
+        var noted = library.AddGroup("Noted", Hfr(2d));
+        library.AddNote(noted, Day, "clear");
+
+        Assert.Empty(Detail(library, plain).GradeAxesByNight);
+        Assert.Empty(Detail(library, noted).GradeAxesByNight);
+        Assert.Equal("clear", Detail(library, noted).Notes);
+    }
+
+    [Fact]
+    public void Get_GradeAxes_ReadBesideANote_BothArrive()
+    {
+        using var library = Library.Empty();
+        var target = library.AddGroup("Both", Hfr(2d));
+        library.AddNote(target, Day, "thin cloud");
+        LibrarySeeder.AddSessionGradeAxes(library.ConnectionString, target, Day, "stars");
+
+        var detail = Detail(library, target);
+
+        Assert.Equal("thin cloud", detail.Notes);
+        Assert.Equal(GradeAxes.Stars, detail.GradeAxesByNight[Day]);
+    }
+
+    [Fact]
+    public void Get_GradeAxes_AStoredValueNamingNoAxis_ReadsAsNoSelection()
+    {
+        using var library = Library.Empty();
+        var target = library.AddGroup("Junk", Hfr(2d));
+        LibrarySeeder.AddSessionGradeAxes(library.ConnectionString, target, Day, "sharpness");
+
+        Assert.Empty(Detail(library, target).GradeAxesByNight);
+    }
+
+    [Fact]
+    public void Get_GradeAxes_UnresolvedGroup_IsEmpty()
+    {
+        // An obj: group has no target id, so there is no row to key on and the statement is not
+        // emitted, whatever another target stored for the same night.
+        using var library = Library.Empty();
+        var other = library.AddGroup("Other", Hfr(2d));
+        LibrarySeeder.AddSessionGradeAxes(library.ConnectionString, other, Day, "hfr");
+        library.AddFrame(null, Day, image =>
+        {
+            Rig(image);
+            image.RawHeaders = LibrarySeeder.RawHeadersWithObject("Sh2-155");
+        });
+
+        var detail = library.Query.Get("obj:Sh2-155", Day);
+
+        Assert.NotNull(detail);
+        Assert.Empty(detail.GradeAxesByNight);
+    }
+
     // ---- eccentricity pooling (spec 7.2) -----------------------------------------------
 
     [Fact]

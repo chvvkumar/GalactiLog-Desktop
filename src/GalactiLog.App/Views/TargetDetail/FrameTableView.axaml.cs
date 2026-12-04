@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -22,11 +23,55 @@ public partial class FrameTableView : UserControl
     public static readonly StyledProperty<Control?> ToolbarContentProperty =
         AvaloniaProperty.Register<FrameTableView, Control?>(nameof(ToolbarContent));
 
-    /// <summary>Drawn in the toolbar between the count and the actions, wrapping inside that space.</summary>
+    /// <summary>Drawn in the toolbar before the actions, wrapping inside that space.</summary>
     public Control? ToolbarContent
     {
         get => GetValue(ToolbarContentProperty);
         set => SetValue(ToolbarContentProperty, value);
+    }
+
+    public static readonly StyledProperty<bool> HasCompactActionsProperty =
+        AvaloniaProperty.Register<FrameTableView, bool>(nameof(HasCompactActions));
+
+    /// <summary>True draws the toolbar's three actions as glyphs, each with its label as its tip;
+    /// the label stays the button's content, so it stays its accessible name.</summary>
+    public bool HasCompactActions
+    {
+        get => GetValue(HasCompactActionsProperty);
+        set => SetValue(HasCompactActionsProperty, value);
+    }
+
+    // The compact form's tips, each following its button's label; empty in the labelled form.
+    private readonly List<IDisposable> _actionTips = [];
+
+    // The label is the content in both forms; the compact one draws a glyph in its place through
+    // the content template and repeats the label, live, as the tip.
+    private void ApplyActionForm()
+    {
+        _actionTips.ForEach(tip => tip.Dispose());
+        _actionTips.Clear();
+        foreach (var (button, icon) in new[]
+        {
+            (CopySelectedPathsButton, "IconCopyPaths"),
+            (RevealSelectedButton, "IconReveal"),
+            (FrameColumnPicker, "IconColumns"),
+        })
+        {
+            if (HasCompactActions && FrameTableToolbar.Resources[icon] is Geometry glyph)
+            {
+                button.ContentTemplate = new FuncDataTemplate<object?>(
+                    (_, _) => new Avalonia.Controls.Shapes.Path { Classes = { "icon-glyph" }, Width = 16, Height = 16, Data = glyph },
+                    supportsRecycling: false);
+                button.Padding = new Thickness(5, 0);
+                _actionTips.Add(button.Bind(ToolTip.TipProperty, button.GetObservable(ContentProperty)));
+            }
+            else
+            {
+                button.ClearValue(ContentTemplateProperty);
+                button.ClearValue(PaddingProperty);
+                button.ClearValue(ToolTip.TipProperty);
+            }
+        }
     }
 
     // Held only while attached: a rebuilt table view adopts the same control, so a detached one lets it go.
@@ -136,6 +181,11 @@ public partial class FrameTableView : UserControl
             ToolbarSlot.Content = ToolbarContent;
         }
 
+        if (change.Property == HasCompactActionsProperty)
+        {
+            ApplyActionForm();
+        }
+
         if (change.Property == FontSizeProperty)
         {
             MeasureColumns();
@@ -144,6 +194,12 @@ public partial class FrameTableView : UserControl
 
     /// <summary>Room for the sort glyph beside a header title.</summary>
     public const double HeaderSlack = 20d;
+
+    /// <summary>What the filter cell's colour dot adds to its column's fit: the dot and the
+    /// gutter ahead of it.</summary>
+    public const double FilterDotSlot = 6d + TableMetrics.Gutter;
+
+    private const string FilterColumnKey = "filter_used";
 
     /// <summary>R5's auto-fit of one column from its widest text and its header, the one formula
     /// the view applies and a test can pin: the content plus the two gutters every cell pads
@@ -195,13 +251,22 @@ public partial class FrameTableView : UserControl
         for (var index = 0; index < table.Columns.Count; index++)
         {
             var column = table.Columns[index];
-            var cell = cells is not null && index < cells.Count ? cells[index] as TextBlock : null;
+            // A cell is its TextBlock, or a panel around one: the washed metric cells, the filter
+            // cell with its dot and the RMS cell with its mark.
+            var slot = cells is not null && index < cells.Count ? cells[index] : null;
+            var cell = slot as TextBlock ?? (slot as Panel)?.Children.OfType<TextBlock>().FirstOrDefault();
             var typeface = cell is null ? inherited : new Typeface(cell.FontFamily, cell.FontStyle, cell.FontWeight);
 
             var widest = 0d;
             foreach (var text in Candidates(table.CellTextsToMeasure(column.Key)))
             {
                 widest = Math.Max(widest, Measure(text, typeface, size));
+            }
+
+            // The filter cell draws its colour dot ahead of the name, inside the column.
+            if (column.Key == FilterColumnKey && widest > 0d)
+            {
+                widest += FilterDotSlot;
             }
 
             table.SetAutoFitWidth(
@@ -226,13 +291,13 @@ public partial class FrameTableView : UserControl
             : new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, null).Width;
 
     // The row's cells in column order: the children of the first realized row's panel that are
-    // neither the row-end button nor the Rig cell, which is not a keyed column.
+    // neither the row-end button nor the grade, Rig and Score cells, which are not keyed columns.
     private IReadOnlyList<Control>? RealizedCells()
         => FrameRows.GetVisualDescendants()
             .OfType<Border>()
             .FirstOrDefault(border => border.Classes.Contains("frame-row"))
             ?.Child is StackPanel panel
-                ? [.. panel.Children.Where(child => child is not Button && child.Name != "RigCell")]
+                ? [.. panel.Children.Where(child => child is not Button && child.Name is not ("GradeCell" or "RigCell" or "ScoreCell"))]
                 : null;
 
     // ---- R5's column dividers -------------------------------------------------------------

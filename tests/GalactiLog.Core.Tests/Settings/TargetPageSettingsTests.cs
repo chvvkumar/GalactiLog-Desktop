@@ -246,4 +246,44 @@ public class TargetPageSettingsTests
         Assert.Equal("x", reloaded.ExtensionData!["later"].GetString());
         Assert.NotEqual(modes, modes with { ChartHeight = 250 });
     }
+
+    // ---- grade_axes ---------------------------------------------------------------------------
+
+    [Fact]
+    public void GradeAxes_RoundTripsUnderItsJsonName()
+    {
+        // A failure looks like the key under another name, or a narrowed default read back as
+        // all three.
+        var display = new DisplaySettings { TargetPage = new TargetPageSettings { GradeAxes = "hfr,eccentricity" } };
+
+        var json = JsonSerializer.Serialize(display);
+
+        Assert.Contains("\"grade_axes\":\"hfr,eccentricity\"", json, StringComparison.Ordinal);
+        Assert.Equal("hfr,eccentricity", JsonSerializer.Deserialize<DisplaySettings>(json)!.TargetPage.GradeAxes);
+    }
+
+    [Fact]
+    public void GradeAxes_AFreshProfileAndADocumentWithoutTheKey_AreAllThree()
+    {
+        // No migration: a document written before the key existed reads as the default.
+        Assert.Equal("stars,hfr,eccentricity", new TargetPageSettings().GradeAxes);
+        Assert.Equal(
+            "stars,hfr,eccentricity",
+            JsonSerializer.Deserialize<DisplaySettings>("{\"target_page\":{\"grading_baseline\":\"rig\"}}")!.TargetPage.GradeAxes);
+        Assert.Equal("stars,hfr,eccentricity", JsonSerializer.Deserialize<DisplaySettings>("{}")!.TargetPage.GradeAxes);
+    }
+
+    [Fact]
+    public void GradeAxes_IsPartOfEqualityAndTheHash()
+    {
+        // A failure looks like two documents that differ only in the axes comparing equal, which
+        // would let a write of a new default be dropped as no change.
+        var all = new TargetPageSettings();
+        var narrowed = new TargetPageSettings { GradeAxes = "hfr" };
+
+        Assert.NotEqual(all, narrowed);
+        Assert.Equal(narrowed, new TargetPageSettings { GradeAxes = "hfr" });
+        Assert.Equal(narrowed.GetHashCode(), new TargetPageSettings { GradeAxes = "hfr" }.GetHashCode());
+        Assert.NotEqual(all.GetHashCode(), narrowed.GetHashCode());
+    }
 }

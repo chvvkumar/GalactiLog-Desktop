@@ -31,7 +31,7 @@ using Page = GalactiLog.App.Tests.TestSupport.TargetDetailViewModelTestFactory;
 namespace GalactiLog.App.Tests.ViewModels;
 
 // The night's three lanes on one time axis. The fixture night has a dusk and dawn band
-// from an invented observer position, so the domain is wider than the frames.
+// from an invented observer position; the axis is the capture window all the same.
 public sealed class NightLaneAxisTests
 {
     private const double LaneWidth = 740;
@@ -175,6 +175,37 @@ public sealed class NightLaneAxisTests
         return graph;
     }
 
+    // A failure is a lane header with no whole-night context beside the capture-window plot, a
+    // map that is not this night's, or one drawn for a night with no astronomical night to show.
+    [AvaloniaFact]
+    public void TheLaneHeader_DrawsTheWholeNight_WithTheCaptureWindowMarkedOnIt()
+    {
+        // The headless host cannot paint a LiveCharts plot, so the lane is painted with the guide
+        // graph in the plot's slot; the header is the same either way.
+        using var night = Mount();
+        night.GuidingOn();
+        var map = night.Root.GetVisualDescendants().OfType<NightMiniMap>().Single();
+        var overview = night.Harness.Card.NightStrip!.Overview!;
+        var part = night.Root.GetVisualDescendants().OfType<NightMetricsPart>().Single();
+        var header = part.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "Header");
+
+        Assert.True(map.IsEffectivelyVisible);
+        Assert.Same(overview, map.Model);
+        Assert.Contains(header, map.GetVisualAncestors());
+        Assert.Equal(overview.ToolTipText, ToolTip.GetTip(map));
+
+        // 40 frames over 78 minutes are a small part of a night at this latitude.
+        var window = Assert.Single(map.LastWindows);
+        Assert.Single(map.LastBands);
+        Assert.Equal(map.X(overview.Windows[0].Start), window.Left, 1d);
+        Assert.True(window.Width < map.Bounds.Width / 3d, $"the window is {window.Width} of a {map.Bounds.Width} map");
+        Assert.True(overview.Windows[0].End - overview.Windows[0].Start < 0.25d);
+
+        using var unplaced = Mount(latitude: null, longitude: null);
+        Assert.Null(unplaced.Harness.Card.NightStrip!.Overview);
+        Assert.False(unplaced.Root.GetVisualDescendants().OfType<NightMiniMap>().Single().IsVisible);
+    }
+
     // rc5.4 measures on its own throttle, not in the layout pass (MatrixTabViewTests.Measured).
     private static async Task Measured(CartesianChart chart)
     {
@@ -188,14 +219,19 @@ public sealed class NightLaneAxisTests
     }
 
     [AvaloniaFact]
-    public void TheFixtureNight_HasABand_AndADomainWiderThanItsFrames()
+    public void TheFixtureNight_HasABand_AndADomainOfItsCaptureWindow()
     {
+        // Red if the lanes span the astronomical night again: the first and last frames then sit
+        // well inside the axis instead of a margin's width from its two ends.
         using var night = Mount();
         var strip = night.Harness.Card.NightStrip!;
         var axis = night.Harness.Card.LaneAxis!;
+        var margin = NightStripViewModel.WindowMarginShare / (1d + (2d * NightStripViewModel.WindowMarginShare));
 
         Assert.True(strip.HasBand);
-        Assert.True(axis.FractionOf(NightStripViewModel.ToLocal(night.Frames[0].CaptureDate!.Value, TimeZoneInfo.Utc)) > 0.05d);
+        Assert.NotNull(strip.Overview);
+        Assert.Equal(margin, axis.FractionOf(NightStripViewModel.ToLocal(night.Frames[0].CaptureDate!.Value, TimeZoneInfo.Utc)), 6);
+        Assert.Equal(1d - margin, axis.FractionOf(NightStripViewModel.ToLocal(night.Frames[^1].CaptureDate!.Value, TimeZoneInfo.Utc)), 6);
         Assert.NotEmpty(axis.TickFractions);
     }
 
@@ -583,7 +619,7 @@ public sealed class NightLaneAxisTests
 
         Assert.True(model.IsOnLaneAxis);
         Assert.True(model.TimeFractionOf(model.TimeRange.Min) > 1d);
-        Assert.Equal("Guide session 14:00 to 15:39 lies outside the timeline, 09:00 to 11:00.", model.Caption);
+        Assert.Equal("Guide session 14:00 to 15:39 lies outside the timeline, 08:58 to 10:19.", model.Caption);
 
         model.ZoomTime(model.TimeRange.Min, 2d);
         Assert.StartsWith("Error in arcseconds, ", model.Caption, StringComparison.Ordinal);
@@ -594,7 +630,9 @@ public sealed class NightLaneAxisTests
     [AvaloniaFact]
     public void AGuideSessionOverlappingTheNightsEnd_ApartFromTheTimeline_StaysOnTheSharedAxis()
     {
-        using var night = Mount(timezone: FixedZone, latitude: null, longitude: null, guideStart: FirstFrameUtc.AddMinutes(90), apart: true);
+        // The frames end 78 minutes after the first, so a session from the sixtieth minute on
+        // starts inside the capture window and runs past its end.
+        using var night = Mount(timezone: FixedZone, latitude: null, longitude: null, guideStart: FirstFrameUtc.AddMinutes(60), apart: true);
         var model = night.Graph.Model!;
 
         Assert.True(model.IsOnLaneAxis);
@@ -603,23 +641,27 @@ public sealed class NightLaneAxisTests
         Assert.StartsWith("Error in arcseconds, ", model.Caption, StringComparison.Ordinal);
     }
 
-    // A failure is a night too short to hold an even-hour mark drawing no clock label at all.
+    // Two frames at 09:01 and 09:03 local: with the least margin the window is 09:00 to 09:04,
+    // which holds no five-minute mark strictly inside it.
+    private static readonly TimeSpan PastTheMark = TimeSpan.FromMinutes(1);
+
+    // A failure is a night too short to hold a clock mark drawing no clock label at all.
     [AvaloniaFact]
-    public void OnAOneHourNight_ApartFromTheTimeline_TheGraphLabelsTheNightsTwoEnds()
+    public void OnANightTooShortForAMark_ApartFromTheTimeline_TheGraphLabelsTheNightsTwoEnds()
     {
-        using var night = Mount(timezone: FixedZone, latitude: null, longitude: null, guideStart: FirstFrameUtc, apart: true, count: 20);
+        using var night = Mount(timezone: FixedZone, latitude: null, longitude: null, guideStart: FirstFrameUtc, apart: true, count: 2, shift: PastTheMark);
         Tick();
 
         Assert.Empty(night.Harness.Card.NightStrip!.AxisTicks);
         Assert.True(night.Graph.Model!.IsOnLaneAxis);
-        Assert.Equal(["09:00", "10:00"], night.Graph.LastClockLabels);
+        Assert.Equal(["09:00", "09:04"], night.Graph.LastClockLabels);
     }
 
     // A failure is the end label printed over the start label when the plot is too narrow for both.
     [AvaloniaFact]
-    public void OnAOneHourNight_InAVeryNarrowPane_TheEndLabelIsDropped_AndTheStartLabelStays()
+    public void OnANightTooShortForAMark_InAVeryNarrowPane_TheEndLabelIsDropped_AndTheStartLabelStays()
     {
-        using var night = Mount(timezone: FixedZone, latitude: null, longitude: null, guideStart: FirstFrameUtc, apart: true, count: 20, width: NightLaneAxis.SharedPlotLeft + NightLaneAxis.SharedPlotRight + 23d);
+        using var night = Mount(timezone: FixedZone, latitude: null, longitude: null, guideStart: FirstFrameUtc, apart: true, count: 2, shift: PastTheMark, width: NightLaneAxis.SharedPlotLeft + NightLaneAxis.SharedPlotRight + 23d);
         Tick();
 
         Assert.True(night.Graph.PlotRect.Width > 0d, "no plot at this width");

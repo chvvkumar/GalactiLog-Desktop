@@ -5,18 +5,36 @@
              x:Class="GalactiLog.App.Views.TargetDetail.Parts.TargetHeaderPart"
              x:Name="Root"
              x:DataType="detail:TargetDetailViewModel">
-  <!-- The page's rows 0 and 1: the identity line, the rename editor, the log line, the
-       disclosure sentence and the six status lines. -->
+  <!-- The page's rows 0 and 1: the identity line, the rename editor, the facts line and the six
+       status lines. -->
   <UserControl.Styles>
     <StyleInclude Source="/Views/TargetDetail/Parts/PartStyles.axaml" />
+    <!-- A fact on the facts line: the figure in the primary ink on tabular digits, its word in
+         the secondary ink, both at the caption size. -->
+    <Style Selector="StackPanel.fact">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.fact-value">
+      <Setter Property="Foreground" Value="{DynamicResource ColorTextPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontFeatures" Value="tnum=1" />
+    </Style>
+    <Style Selector="TextBlock.fact-label">
+      <Setter Property="Foreground" Value="{DynamicResource ColorTextSecondary}" />
+    </Style>
+    <!-- The gap above a status line is the line's own margin and not the panel's, so a healthy
+         page, which draws none of them, pays no height for the row. -->
+    <Style Selector="StackPanel#StatusLines > :is(Control)">
+      <Setter Property="Margin" Value="0,6,0,0" />
+    </Style>
   </UserControl.Styles>
 
       <Grid RowDefinitions="Auto,Auto">
-        <!-- Row 0: the identity line, the log line and the reference thumbnail. -->
+        <!-- Row 0: the identity line, the rename editor and the facts line. -->
         <Grid Grid.Row="0"
               x:Name="IdentityLine"
               ColumnDefinitions="*,Auto"
-              RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+              RowDefinitions="Auto,Auto,Auto">
           <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="*,Auto">
             <!-- The names are a DockPanel, not a horizontal StackPanel, and that is the blocker
                  fix for the identity line (Phase 12 verification, deviation 2). A horizontal
@@ -72,6 +90,7 @@
                    is the element that gives way first. -->
               <controls:HelpButton Topic="page.target" Margin="0,0,12,0" />
               <TextBlock x:Name="OtherNames"
+                         Classes="t-caption"
                          Text="{Binding Header.AliasesText}"
                          IsVisible="{Binding Header.HasAliases, FallbackValue=False}"
                          VerticalAlignment="Center"
@@ -188,70 +207,58 @@
             <Button Content="Cancel" Command="{Binding CancelRenameCommand}" />
           </StackPanel>
 
-          <!-- The stat tiles (ui-polish Task 6, visual-craft F8): the four figures the log line
-               used to run together as a sentence, each a panel with its figure in the stat tier
-               and its caption below. Each figure takes its metric's own token; the date span has no
-               metric, so it keeps the stat tier's primary ink. Beside the tiles, one tinted chip
-               per filter with its hours: beside rather than below, because every line this header
-               takes is a frame row taken from the table at the 720 pixel height floor. The tiles'
-               padding is the 8 pixel step vertically, and the caption sits on the figure's own
-               line height with no gap, for the same reason. -->
-          <Grid Grid.Row="2" Grid.Column="0"
-                x:Name="LogLine"
-                ColumnDefinitions="Auto,*"
-                ColumnSpacing="16"
-                Margin="0,8,0,0">
-            <StackPanel x:Name="StatTiles" Orientation="Horizontal" Spacing="8">
-              <Border Classes="panel" Padding="12,8" x:Name="IntegrationTile">
-                <StackPanel>
-                  <TextBlock Classes="t-stat"
-                             Foreground="{DynamicResource ColorMetricIntegration}"
-                             Text="{Binding Totals.IntegrationTileText, FallbackValue=-}" />
-                  <TextBlock Classes="t-caption" Text="Integration" />
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Padding="12,8" x:Name="NightsTile">
-                <StackPanel>
-                  <TextBlock Classes="t-stat"
-                             Foreground="{DynamicResource ColorMetricTime}"
-                             Text="{Binding Totals.NightsTileText, FallbackValue=-}" />
-                  <TextBlock Classes="t-caption" Text="Nights" />
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Padding="12,8" x:Name="FramesTile">
-                <StackPanel>
-                  <TextBlock Classes="t-stat"
-                             Foreground="{DynamicResource ColorMetricFrames}"
-                             Text="{Binding Totals.FramesTileText, FallbackValue=-}" />
-                  <TextBlock Classes="t-caption" Text="Light frames" />
-                </StackPanel>
-              </Border>
-              <Border Classes="panel" Padding="12,8" x:Name="DateSpanTile">
-                <StackPanel>
-                  <TextBlock Classes="t-stat"
-                             Text="{Binding Totals.DateSpanTileText, FallbackValue=-}" />
-                  <TextBlock Classes="t-caption" Text="Date span" />
-                </StackPanel>
-              </Border>
+          <!-- The facts line: the four totals as inline text, each figure in the primary ink
+               with its word in the secondary ink beside it, then one tinted chip per filter with
+               its hours, the equipment and the disclosure button. One line rather than a row of
+               tiles, because every pixel this header takes is taken from the frame table, which
+               is the starred row below it. A WrapPanel, so a narrow window moves the trailing
+               facts to a second line whole rather than trimming a figure. -->
+          <WrapPanel Grid.Row="2" Grid.Column="0"
+                     x:Name="LogLine"
+                     Orientation="Horizontal"
+                     ItemSpacing="12"
+                     LineSpacing="4"
+                     Margin="0,4,0,0">
+            <StackPanel x:Name="IntegrationFact" Classes="fact" Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="t-caption fact-value"
+                         Text="{Binding Totals.IntegrationTileText, FallbackValue=-}" />
+              <TextBlock Classes="t-caption fact-label" Text="integration" />
+            </StackPanel>
+            <StackPanel x:Name="NightsFact" Classes="fact" Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="t-caption fact-value"
+                         Text="{Binding Totals.NightsTileText, FallbackValue=-}" />
+              <TextBlock Classes="t-caption fact-label"
+                         Text="{Binding Totals.NightsFactLabel, FallbackValue=nights}" />
+            </StackPanel>
+            <StackPanel x:Name="FramesFact" Classes="fact" Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="t-caption fact-value"
+                         Text="{Binding Totals.FramesTileText, FallbackValue=-}" />
+              <TextBlock Classes="t-caption fact-label"
+                         Text="{Binding Totals.FramesFactLabel, FallbackValue='light frames'}" />
+            </StackPanel>
+            <!-- The dates say what they are, so the span carries its name on the tooltip and
+                 spends no width on it. The transparent fill is what makes the whole fact, and
+                 not only its glyphs, answer the pointer. -->
+            <StackPanel x:Name="DateSpanFact"
+                        Classes="fact"
+                        Orientation="Horizontal"
+                        Background="Transparent"
+                        ToolTip.Tip="Date span">
+              <TextBlock Classes="t-caption fact-value"
+                         Text="{Binding Totals.DateSpanTileText, FallbackValue=-}" />
             </StackPanel>
 
             <!-- One shared filter chip (Theme/Controls.axaml) per filter in the bars' order, its
-                 hours as the chip's detail. The brush is the filter's configured colour, user data
-                 rather than a theme token.
-
-                 The chips fill columns top to bottom inside the tiles' height rather than lines
-                 left to right, so a dozen filters add columns and never a line: a third line of
-                 chips was a frame row, and at the 720 pixel height floor the second Compare lane,
-                 taken from the table. -->
+                 hours as the chip's detail, at the chip's label tier. The brush is the filter's
+                 configured colour, user data rather than a theme token. The chips wrap inside
+                 their own panel, so a dozen filters break between chips and not as one block. -->
             <ItemsControl x:Name="FilterChips"
-                          Grid.Column="1"
                           VerticalAlignment="Center"
-                          MaxHeight="{Binding #StatTiles.Bounds.Height}"
                           ItemsSource="{Binding Totals.IntegrationBars}"
                           IsVisible="{Binding Totals.HasIntegrationBars, FallbackValue=False}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <WrapPanel Orientation="Vertical" ItemSpacing="4" LineSpacing="4" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
@@ -263,32 +270,39 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-          </Grid>
 
-          <!-- The caption line: the equipment, then spec 12.4's two disclosures joined into one
-               tertiary sentence. The two share a line when they fit and each wraps on its own line
-               when not, since a WrapPanel measures each child at the full width. Each hides when
-               it has nothing to say. -->
-          <WrapPanel Grid.Row="4" Grid.Column="0"
-                     x:Name="CaptionLine"
-                     Orientation="Horizontal"
-                     ItemSpacing="8"
-                     Margin="0,4,0,0">
             <TextBlock x:Name="LogLineEquipment"
                        Classes="t-caption"
+                       VerticalAlignment="Center"
                        TextWrapping="Wrap"
                        Text="{Binding Totals.LogLineEquipmentText}"
                        IsVisible="{Binding Totals.HasLogLineEquipment, FallbackValue=False}" />
-            <TextBlock x:Name="LogLineDisclosure"
-                       Classes="t-caption"
-                       TextWrapping="Wrap"
-                       Text="{Binding Totals.LogLineDisclosureText}"
-                       IsVisible="{Binding Totals.HasLogLineDisclosure, FallbackValue=False}" />
+
+            <!-- Spec 12.4's two disclosures, one hover or one click away: the sentence runs to
+                 some 150 characters, which is a line of its own at any window width and two at a
+                 narrow one. The button is absent when there is nothing to disclose. -->
+            <Button x:Name="DisclosureButton"
+                    Classes="quiet"
+                    Padding="4,0"
+                    MinHeight="0"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding Totals.HasLogLineDisclosure, FallbackValue=False}"
+                    ToolTip.Tip="{Binding Totals.LogLineDisclosureText}">
+              <TextBlock Classes="t-caption" Text="About these figures" />
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedLeft">
+                  <TextBlock x:Name="LogLineDisclosure"
+                             Classes="disclosure"
+                             MaxWidth="420"
+                             Text="{Binding Totals.LogLineDisclosureText}" />
+                </Flyout>
+              </Button.Flyout>
+            </Button>
           </WrapPanel>
         </Grid>
 
         <!-- Row 1: the six status lines, which are absent on a healthy page. -->
-        <StackPanel Grid.Row="1" Spacing="6" Margin="0,10,0,0">
+        <StackPanel Grid.Row="1" x:Name="StatusLines">
           <ContentControl Classes="callout error"
                   x:Name="RenameErrorCallout"
                   IsVisible="{Binding RenameError, Converter={x:Static ObjectConverters.IsNotNull}}">

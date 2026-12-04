@@ -14,13 +14,21 @@ public partial class NightsLedgerPart : UserControl
     public static readonly StyledProperty<bool> IsCollapsedProperty =
         AvaloniaProperty.Register<NightsLedgerPart, bool>(nameof(IsCollapsed));
 
+    /// <summary>The rail's width: a night's day of the month in the label face, with room for the
+    /// lit button's outline.</summary>
+    public const double RailWidth = 28d;
+
     private TargetDetailViewModel? _page;
 
+    // The open form's three widths, as last measured while it was drawn: the rail hides the title
+    // line and the table, and a hidden control measures as nothing.
     private double _titleLineWidth;
 
-    private bool _isStacked;
+    private double _tableWidth;
 
-    private (double Collapsed, double Open) _extents;
+    private double _fixedColumnsWidth;
+
+    private (double Narrow, double Open) _extents;
 
     public NightsLedgerPart()
     {
@@ -71,48 +79,51 @@ public partial class NightsLedgerPart : UserControl
         e.Handled = true;
     }
 
-    /// <summary>True at the divider's stop: the box and the date only. The layout sets it.</summary>
+    /// <summary>True at the divider's stop: the part is the rail, the chevron over one button per
+    /// night. The layout sets it.</summary>
     public bool IsCollapsed
     {
         get => GetValue(IsCollapsedProperty);
         set => SetValue(IsCollapsedProperty, value);
     }
 
-    /// <summary>True when the column is narrower than the title line, and always at the stop: the
-    /// chrome stacks one item per line. The layout sets it.</summary>
-    public bool IsStacked
-    {
-        get => _isStacked;
-        set
-        {
-            _isStacked = value;
-            PseudoClasses.Set(":stacked", value);
-        }
-    }
-
-    /// <summary>The title line's width in its one-line form (ruling R8).</summary>
+    /// <summary>The title line's width (ruling R8).</summary>
     public double TitleLineWidth => _titleLineWidth;
 
-    /// <summary>The header's chevron; the layout gives it the sidebar's toggle.</summary>
+    /// <summary>The header's chevron, the rail's top item when collapsed; the layout gives it the
+    /// sidebar's toggle.</summary>
     public Button CollapseToggle => CollapseChevron;
 
-    /// <summary>The date column's right edge: the divider's stop.</summary>
-    public double CollapsedWidth => LedgerHeaderRow.ColumnDefinitions.Count < 2
-        ? 0d
-        : LedgerHeaderRow.ColumnDefinitions[0].ActualWidth + LedgerHeaderRow.ColumnDefinitions[1].ActualWidth;
+    /// <summary>The rail's width: the divider's stop.</summary>
+    public double CollapsedWidth => RailWidth;
+
+    /// <summary>The narrowest open form: the box, the date, the tally bar and the frame count,
+    /// with every custom column covered, and never narrower than the title line (ruling R8).
+    /// Zero until the open form has been measured.</summary>
+    public double NarrowWidth => Math.Max(_fixedColumnsWidth, _titleLineWidth);
 
     /// <summary>The table's own width, every custom column shown, and never narrower than the title
-    /// line in its open form (ruling R8).</summary>
-    public double OpenWidth => Math.Max(LedgerViewport.NaturalWidth, _titleLineWidth);
+    /// line (ruling R8). Zero until the open form has been measured.</summary>
+    public double OpenWidth => Math.Max(_tableWidth, _titleLineWidth);
 
-    /// <summary>Raised after a layout pass that moved <see cref="CollapsedWidth"/> or
+    /// <summary>Raised after a layout pass that moved <see cref="NarrowWidth"/> or
     /// <see cref="OpenWidth"/>.</summary>
     public event EventHandler? ExtentsChanged;
 
     private TableColumns Columns => (TableColumns)Resources["NightsCols"]!;
 
-    /// <summary>Scrolls the ledger to the night.</summary>
-    public void ScrollToNight(SessionCardViewModel card) => NightsLedger.ScrollIntoView(card);
+    /// <summary>Scrolls the ledger, or the rail when collapsed, to the night.</summary>
+    public void ScrollToNight(SessionCardViewModel card)
+    {
+        if (IsCollapsed)
+        {
+            RailNights.ContainerFromItem(card)?.BringIntoView();
+        }
+        else
+        {
+            NightsLedger.ScrollIntoView(card);
+        }
+    }
 
     // An always-selected list picks its first row when the rows arrive, before the bound night
     // does, and writes that row to the page; so it is always-selected only once the page is in.
@@ -189,13 +200,14 @@ public partial class NightsLedgerPart : UserControl
 
     private void ReportExtents()
     {
-        // The title line is measured in its one-line form only; stacked, it is one item per line.
-        if (!IsStacked)
+        if (!IsCollapsed)
         {
-            _titleLineWidth = LineWidth(LedgerTitle) + LineWidth(LedgerActions);
+            _titleLineWidth = LineWidth(LedgerTitle) + LedgerActions.Margin.Left + LineWidth(LedgerActions);
+            _tableWidth = LedgerViewport.NaturalWidth;
+            _fixedColumnsWidth = LedgerHeaderRow.ColumnDefinitions.Take(Columns.IndexOf("custom")).Sum(column => column.ActualWidth);
         }
 
-        var extents = (CollapsedWidth, OpenWidth);
+        var extents = (NarrowWidth, OpenWidth);
         if (extents != _extents)
         {
             _extents = extents;
@@ -209,6 +221,16 @@ public partial class NightsLedgerPart : UserControl
     {
         var shown = line.Children.Where(child => child.IsVisible).ToList();
         return shown.Sum(child => child.DesiredSize.Width) + line.Spacing * Math.Max(0, shown.Count - 1);
+    }
+
+    // A rail button opens its night through the page, as the list's own selection does, so the
+    // page's rules for a lit-row move apply to it unchanged.
+    private void OnRailNightClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: SessionCardViewModel night } && DataContext is TargetDetailViewModel page)
+        {
+            page.SelectedSession = night;
+        }
     }
 
     /// <summary>

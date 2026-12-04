@@ -19,7 +19,8 @@ using Factory = GalactiLog.App.Tests.TestSupport.TargetDetailViewModelTestFactor
 namespace GalactiLog.App.Tests.Views.TargetDetail.Layouts;
 
 // The handle between the night lanes and the frames table, the one handle since the night pane
-// round: the session chart takes what the cap leaves under the timeline, so a drag sizes both.
+// round: the night lane (the card holding the session chart and the timeline under it) takes what
+// the cap leaves under the sections above it, so a drag sizes both.
 public sealed class LanesHandleTests
 {
     private const double Tolerance = 1.5d;
@@ -37,8 +38,8 @@ public sealed class LanesHandleTests
         public Control Frames => View.Named<Control>("FramesRegion");
         public double FramesMin => ((ModesLayoutView)View).FramesMinHeight;
         public double LanesFloor => ((ModesLayoutView)View).LanesFloor;
-        public Control Timeline => View.Named<Control>("NightTimelinePart");
-        public Control Chart => View.Named<Control>("NightMetricsPart");
+        // The night lane's card, which is what the handle sizes: the chart and its timeline.
+        public Control Chart => View.Named<Control>("LaneCard");
 
         public void Settle()
         {
@@ -94,7 +95,10 @@ public sealed class LanesHandleTests
     private static Factory.Harness Page(TargetPageSettings? stored = null)
         => Factory.Create(targetPage: stored, fullNight: true, post: action => Dispatcher.UIThread.Post(action)).Settle();
 
-    private static Mounted Mount(Factory.Harness harness, string key, double width = 1280, double height = 720)
+    // 1280 x 800 unless a case says otherwise: with nothing stored the lane rests at its default
+    // height there, so the handle has travel both ways. At 720 the lane has already given height
+    // back to the frame rows and is close to its floor.
+    private static Mounted Mount(Factory.Harness harness, string key, double width = 1280, double height = 800)
     {
         UserControl view = new ModesLayoutView();
         view.DataContext = harness.ViewModel;
@@ -355,17 +359,17 @@ public sealed class LanesHandleTests
 
     [AvaloniaTheory]
     [InlineData("modes")]
-    public void ATooSmallStoredValue_KeepsTheTimelineLaneAndTheChartFloor_AndIsNotRewritten(string key)
+    public void ATooSmallStoredValue_KeepsTheLaneAtItsFloor_AndIsNotRewritten(string key)
     {
-        // A failure looks like the timeline lane cut off, or the chart squashed under 120, by a
-        // value from a smaller layout, or the stored value rewritten by the clamp.
+        // A failure looks like the lane cut off, or squashed under its floor, by a value from a
+        // smaller layout, or the stored value rewritten by the clamp.
         using var harness = Page(Stored(key, 1));
         using var mounted = Mount(harness, key);
 
         // The Session metrics section's open body is left out of the least: it scrolls (Phase 24 R2).
         var section = mounted.View.Named<Expander>("NightMetricsSection");
         var body = section.Bounds.Height - section.GetVisualDescendants().OfType<ToggleButton>().First().Bounds.Height;
-        var least = mounted.Timeline.Bounds.Bottom - body + mounted.Chart.Margin.Top + ModesLayoutView.ChartFloor;
+        var least = mounted.Chart.Bounds.Top - body + ModesLayoutView.ChartFloor;
         Assert.InRange(mounted.Lanes.Bounds.Height, least - Tolerance, least + Tolerance);
         Assert.InRange(mounted.Chart.Bounds.Height, ModesLayoutView.ChartFloor - Tolerance, ModesLayoutView.ChartFloor + Tolerance);
         Assert.Equal(1, harness.TargetPage.LanesHeight(key));
@@ -416,7 +420,7 @@ public sealed class LanesHandleTests
 
     [AvaloniaTheory]
     [InlineData("modes")]
-    public void AStoredLanesHeight_GivesTheChartTheRemainderUnderTheTimeline(string key)
+    public void AStoredLanesHeight_GivesTheLaneTheRemainderUnderTheSections(string key)
     {
         // A failure looks like a stored lanes height applied to the cap but not to the chart, so
         // the region shows empty space under a 180 chart.
@@ -454,7 +458,7 @@ public sealed class LanesHandleTests
     [InlineData("modes")]
     public void ADragPastTheChartFloor_StopsAtTheFloor_AndWritesTheFloorHeight(string key)
     {
-        // A failure looks like a chart squashed under 120 by a drag, or the write carrying the pointer's height rather than the clamped one.
+        // A failure looks like a lane squashed under its floor by a drag, or the write carrying the pointer's height rather than the clamped one.
         using var harness = Page(StoredClosed(key));
         using var mounted = Mount(harness, key, 1600, 900);
         var lanes = mounted.Lanes.Bounds.Height;
