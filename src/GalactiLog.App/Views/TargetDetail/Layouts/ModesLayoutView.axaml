@@ -49,8 +49,9 @@
 
       <Panel x:Name="RightRegion" Grid.Column="2">
         <!-- Night review: the lanes in their own scrolling region, capped by the code-behind at
-             the handle's height (LanesFloor with nothing stored); the frames table below takes the
-             rest and scrolls on its own. -->
+             the handle's height (with nothing stored, LanesFloor or as much of it as leaves the
+             frames their rows at rest); the frames table below takes the rest and scrolls on its
+             own. -->
         <Grid x:Name="NightReviewRegion"
               DataContext="{Binding ReviewSession}"
               RowDefinitions="Auto,Auto,*">
@@ -59,19 +60,32 @@
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
-              <!-- The two section headers at a line's height, not Fluent's 48: the metrics header
-                   line is charged to the lanes floor, and at the 720 pixel height floor the chart whole at rest and
-                   one frame row leave it 24 px. -->
+              <!-- The section header at a line's height, not Fluent's 48: the metrics header
+                   line is charged to the lanes floor, which the frame rows at the 720 pixel height
+                   floor are measured against. -->
               <StackPanel.Resources>
                 <x:Double x:Key="ExpanderMinHeight">24</x:Double>
               </StackPanel.Resources>
               <parts:NightHeaderPart x:Name="NightHeaderPart" />
               <parts:NightMetricsSection x:Name="NightMetricsSection" />
-              <parts:NightTimelinePart x:Name="NightTimelinePart" Margin="0,12,0,0" />
-              <!-- A chart has no natural height inside a scroll viewer, so the code-behind fixes
-                   one: whatever the lanes handle leaves under the timeline, so the one handle sizes
-                   the chart and the frames together. The session notes are in the Details drawer. -->
-              <parts:NightMetricsPart x:Name="NightMetricsPart" Margin="0,12,0,0" Height="180" />
+              <!-- The night lane: one card holding the chart, whose pill row is the card's header
+                   line, and under its plot the timeline as the plot's time axis. Both draw the
+                   night's capture window on one lane axis, whose plot edges are fixed offsets from
+                   the host's edges, so the card takes no horizontal padding and the two parts sit
+                   at one x. A chart has no natural height inside a scroll viewer, so the
+                   code-behind fixes the card's: whatever the lanes handle leaves under the
+                   sections above, so the one handle sizes the lane and the frames together. The
+                   header's chevron folds the card down to that line, and the code-behind then
+                   hides the timeline and lets the card take the line's height. The session notes
+                   are in the Details drawer. -->
+              <Border x:Name="LaneCard" Classes="card" Margin="0,8,0,0" Padding="0,4,0,0" Height="180">
+                <Grid RowDefinitions="*,Auto">
+                  <parts:NightMetricsPart x:Name="NightMetricsPart" />
+                  <Panel x:Name="TimelineHost" Grid.Row="1">
+                    <parts:NightTimelinePart x:Name="NightTimelinePart" />
+                  </Panel>
+                </Grid>
+              </Border>
             </StackPanel>
           </ScrollViewer>
           <layouts:LanesHandle x:Name="LanesHandle" Grid.Row="1" />

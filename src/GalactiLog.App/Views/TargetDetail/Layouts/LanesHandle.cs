@@ -11,8 +11,9 @@ using GalactiLog.App.ViewModels.TargetDetail;
 namespace GalactiLog.App.Views.TargetDetail.Layouts;
 
 /// <summary>The horizontal drag handle between a layout's night lanes and its frames table: it caps
-/// the lanes region, and the layout gives the session chart whatever the cap leaves under the
-/// timeline, so the one handle trades chart height for frame rows. A drag or Up and Down is stored
+/// the lanes region, and the layout gives the night lane (the session chart and its timeline)
+/// whatever the cap leaves under the sections above it, so the one handle trades chart height for
+/// frame rows. A drag or Up and Down is stored
 /// on release only; a double click or no stored value leaves the automatic rule the layout's limits
 /// give.</summary>
 public sealed class LanesHandle : Border

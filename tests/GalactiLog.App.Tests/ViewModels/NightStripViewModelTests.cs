@@ -8,8 +8,9 @@ using Xunit;
 namespace GalactiLog.App.Tests.ViewModels;
 
 // Phase 12 Task 3. The night strip's whole projection: one tick per dated exposure at its
-// fraction of the dusk-to-dawn axis, the astronomical-night band, the axis hours, the first and
-// last labels, the hit test and the frame-selected event. No window is needed for any of it
+// fraction of the capture window's axis, the astronomical-night band cut to that window, the axis'
+// clock marks, the first and last labels, the whole-night overview, the hit test and the
+// frame-selected event. No window is needed for any of it
 // except the brush-type case, which needs an Application for the headless brush machinery.
 public class NightStripViewModelTests
 {
@@ -136,10 +137,12 @@ public class NightStripViewModelTests
     }
 
     [Fact]
-    public void BandFractions_BracketTheTicksOfADuskToDawnNight()
+    public void TheDomainIsTheCaptureWindow_NotTheNight_AndTheBandIsCutToIt()
     {
-        // Ticks 21:00 to 03:00, band 20:40 to 04:10, so the whole run sits inside the band and
-        // the domain is the band widened to the enclosing hours, 20:00 and 05:00.
+        // Red if the axis spans the astronomical night again, so a short session is a squiggle at
+        // one end of it. Ticks 21:00 to 03:00, six hours, so the margin is 2.5 percent of that,
+        // nine minutes, either side: 20:51 to 03:09. The band, 20:40 to 04:10, holds the whole
+        // window and is cut to it.
         IReadOnlyList<FrameRow> frames =
         [
             Frame(Local(10, 21, 0)),
@@ -151,22 +154,49 @@ public class NightStripViewModelTests
 
         Assert.True(model.HasBand);
         Assert.Equal("astronomical night", model.BandLabel);
-        Assert.Equal(Local(10, 20, 0), model.StartLocal);
-        Assert.Equal(Local(11, 5, 0), model.EndLocal);
+        Assert.Equal(Local(10, 20, 51), model.StartLocal);
+        Assert.Equal(Local(11, 3, 9), model.EndLocal);
+        Assert.Equal(model.StartLocal, model.LaneAxis!.StartLocal);
+        Assert.Equal(model.EndLocal, model.LaneAxis.EndLocal);
+        Assert.Equal(0d, model.BandStartFraction, 9);
+        Assert.Equal(1d, model.BandEndFraction, 9);
 
-        // 540 minutes of domain; the band opens at minute 40 and closes at minute 490.
-        Assert.Equal(40d / 540d, model.BandStartFraction, 6);
-        Assert.Equal(490d / 540d, model.BandEndFraction, 6);
-
-        Assert.All(
-            model.Ticks,
-            tick => Assert.InRange(tick.Fraction, model.BandStartFraction, model.BandEndFraction));
+        // 378 minutes of domain; the first tick sits at minute 9 and the last at minute 369.
+        Assert.Equal(9d / 378d, model.Ticks[0].Fraction, 9);
+        Assert.Equal(369d / 378d, model.Ticks[2].Fraction, 9);
     }
 
     [Fact]
-    public void Fraction_IsZeroAtStart_AndOneAtEnd()
+    public void ABandThatOpensInsideTheCaptureWindow_StartsWhereDuskFalls()
     {
-        // On the hour at both ends, so the floor and the ceiling are the tick times themselves.
+        // Red if frames taken in twilight read as taken in the dark. Ticks 19:00 to 23:00, four
+        // hours and a six minute margin: 18:54 to 23:06, 252 minutes, with dusk at 20:00.
+        IReadOnlyList<FrameRow> frames = [Frame(Local(10, 19, 0)), Frame(Local(10, 23, 0))];
+
+        var model = Build(frames, (Local(10, 20, 0), Local(11, 4, 10)));
+
+        Assert.Equal(66d / 252d, model.BandStartFraction, 9);
+        Assert.Equal(1d, model.BandEndFraction, 9);
+        Assert.True(model.Ticks[0].Fraction < model.BandStartFraction);
+        Assert.True(model.Ticks[1].Fraction > model.BandStartFraction);
+    }
+
+    [Fact]
+    public void ANightWithABandAndNoDatedFrame_KeepsTheBandWidenedToTheHours()
+    {
+        var model = Build([Frame(null)], (Local(10, 20, 40), Local(11, 4, 10)));
+
+        Assert.Equal(Local(10, 20, 0), model.StartLocal);
+        Assert.Equal(Local(11, 5, 0), model.EndLocal);
+        Assert.Equal(40d / 540d, model.BandStartFraction, 9);
+        Assert.Equal(490d / 540d, model.BandEndFraction, 9);
+        Assert.Null(model.Overview);
+    }
+
+    [Fact]
+    public void Fractions_KeepTheWindowsMarginAtBothEnds()
+    {
+        // Eight hours first to last, so a twelve minute margin: 18:48 to 03:12, 504 minutes.
         IReadOnlyList<FrameRow> frames =
         [
             Frame(Local(10, 19, 0)),
@@ -176,12 +206,62 @@ public class NightStripViewModelTests
 
         var model = Build(frames);
 
-        Assert.Equal(Local(10, 19, 0), model.StartLocal);
-        Assert.Equal(Local(11, 3, 0), model.EndLocal);
-        Assert.Equal(0d, model.Ticks[0].Fraction, 9);
-        Assert.Equal(180d / 480d, model.Ticks[1].Fraction, 9);
-        Assert.Equal(1d, model.Ticks[2].Fraction, 9);
-        Assert.All(model.Ticks, tick => Assert.InRange(tick.Fraction, 0d, 1d));
+        Assert.Equal(Local(10, 18, 48), model.StartLocal);
+        Assert.Equal(Local(11, 3, 12), model.EndLocal);
+        Assert.Equal(12d / 504d, model.Ticks[0].Fraction, 9);
+        Assert.Equal(192d / 504d, model.Ticks[1].Fraction, 9);
+        Assert.Equal(492d / 504d, model.Ticks[2].Fraction, 9);
+        Assert.Equal(model.Ticks[0].Fraction, model.FirstFraction, 9);
+        Assert.Equal(model.Ticks[2].Fraction, model.LastFraction, 9);
+    }
+
+    [Fact]
+    public void ASingleFrame_HasTheLeastMarginEitherSide()
+    {
+        var model = Build([Frame(Local(10, 22, 0))]);
+
+        Assert.Equal(Local(10, 21, 59), model.StartLocal);
+        Assert.Equal(Local(10, 22, 1), model.EndLocal);
+        Assert.Equal(0.5d, model.Ticks[0].Fraction, 9);
+        Assert.NotNull(model.LaneAxis);
+    }
+
+    [Fact]
+    public void TheOverview_IsTheWholeNight_WithTheCaptureWindowMarkedOnIt()
+    {
+        // Red if the whole-night context is lost with the axis: the night is the earlier of dusk
+        // and the first frame to the later of dawn and the last, widened to the hours. Ticks
+        // 22:10 and 23:50 (a 100 minute session, margin 2.5 minutes), band 20:40 to 04:10, so
+        // the night is 20:00 to 05:00, 540 minutes, and the window 22:07:30 to 23:52:30.
+        IReadOnlyList<FrameRow> frames = [Frame(Local(10, 22, 10)), Frame(Local(10, 23, 50))];
+
+        var model = Build(frames, (Local(10, 20, 40), Local(11, 4, 10)));
+        var overview = model.Overview!;
+
+        Assert.Equal(540d, overview.Minutes);
+        Assert.Equal((40d / 540d, 490d / 540d), Assert.Single(overview.Bands));
+        var window = Assert.Single(overview.Windows);
+        Assert.Equal(127.5d / 540d, window.Start, 9);
+        Assert.Equal(232.5d / 540d, window.End, 9);
+        Assert.Equal(["22:00", "00:00", "02:00", "04:00"], overview.Marks.Select(mark => mark.Label).ToArray());
+        Assert.Equal("Astronomical night 20:40 to 04:10; frames 22:10 to 23:50", overview.ToolTipText);
+        Assert.Null(Build(frames).Overview);
+    }
+
+    [Fact]
+    public void AShortSession_IsMarkedEveryHalfHour()
+    {
+        // Red if a short capture window keeps the whole night's two-hour step and so carries no
+        // clock mark at all. 100 minutes and its margin is 105: thirty minutes is the finest step
+        // that leaves six marks or fewer.
+        IReadOnlyList<FrameRow> frames = [Frame(Local(10, 22, 10)), Frame(Local(10, 23, 50))];
+
+        var model = Build(frames);
+
+        Assert.Equal(["22:30", "23:00", "23:30"], model.AxisTicks.Select(tick => tick.Label).ToArray());
+        Assert.Equal(22.5d / 105d, model.AxisTicks[0].Fraction, 9);
+        Assert.Equal(model.AxisTicks, model.AxisLabelTicks);
+        Assert.Equal(model.AxisTicks.Select(tick => tick.Fraction), model.LaneAxis!.TickFractions);
     }
 
     [Fact]
@@ -386,8 +466,9 @@ public class NightStripViewModelTests
     // ---- Phase 25 R5: the stitched strip. ---------------------------------------------------
     //
     // Night one, 2025-03-10: three frames 21:00 to 01:00 and a band 20:40 to 04:10, so its domain
-    // is 20:00 to 05:00, nine hours. Night two, 2025-03-13: two frames 22:00 and 00:00 and a band
-    // 21:50 to 03:05, domain 21:00 to 04:00, seven hours. Shares 9/16 and 7/16.
+    // is the four hours and a six minute margin either side, 20:54 to 01:06, 252 minutes. Night
+    // two, 2025-03-13: two frames 22:00 and 00:00 and a band 21:50 to 03:05, domain 21:57 to
+    // 00:03, 126 minutes. Shares 2/3 and 1/3 of 378 minutes.
 
     private static NightStripViewModel NightOne() => Build(
         [
@@ -410,7 +491,7 @@ public class NightStripViewModelTests
         (new DateOnly(2025, 3, 13), NightTwo(), 3),
     ]);
 
-    private const double ShareOne = 9d / 16d;
+    private const double ShareOne = 2d / 3d;
 
     // A failure is a second-night tick naming a first-night row, or sitting in the first share.
     [Fact]
@@ -422,11 +503,11 @@ public class NightStripViewModelTests
         Assert.All(model.Ticks.Take(3), tick => Assert.True(tick.Fraction <= ShareOne));
         Assert.All(model.Ticks.Skip(3), tick => Assert.True(tick.Fraction >= ShareOne));
 
-        // 21:00 is one hour into a nine-hour night; 22:00 is one hour into the seven-hour one.
-        Assert.Equal(1d / 16d, model.Ticks[0].Fraction, 9);
-        Assert.Equal(ShareOne + (1d / 16d), model.Ticks[3].Fraction, 9);
-        Assert.Equal(Local(10, 20, 0), model.StartLocal);
-        Assert.Equal(Local(14, 4, 0), model.EndLocal);
+        // 21:00 is six minutes into night one's window; 22:00 is three minutes into night two's.
+        Assert.Equal(6d / 378d, model.Ticks[0].Fraction, 9);
+        Assert.Equal(ShareOne + (3d / 378d), model.Ticks[3].Fraction, 9);
+        Assert.Equal(Local(10, 20, 54), model.StartLocal);
+        Assert.Equal(Local(14, 0, 3), model.EndLocal);
     }
 
     [Fact]
@@ -434,17 +515,18 @@ public class NightStripViewModelTests
     {
         var model = TwoNights();
 
+        // Each night's band holds its whole capture window, so each fills its night's share.
         Assert.Equal(2, model.Bands.Count);
-        Assert.Equal(40d / 960d, model.Bands[0].Start, 9);
-        Assert.Equal(490d / 960d, model.Bands[0].End, 9);
-        Assert.Equal(590d / 960d, model.Bands[1].Start, 9);
-        Assert.Equal(905d / 960d, model.Bands[1].End, 9);
+        Assert.Equal(0d, model.Bands[0].Start, 9);
+        Assert.Equal(ShareOne, model.Bands[0].End, 9);
+        Assert.Equal(ShareOne, model.Bands[1].Start, 9);
+        Assert.Equal(1d, model.Bands[1].End, 9);
         Assert.True(model.HasBand);
         Assert.Equal(model.Bands[0].Start, model.BandStartFraction);
         Assert.Equal(model.Bands[0].End, model.BandEndFraction);
 
         Assert.Equal(
-            [(0d, "03-10"), (ShareOne, "03-13")],
+            [(0d, "03-10"), (Math.Round(ShareOne, 9), "03-13")],
             model.Boundaries.Select(boundary => (Math.Round(boundary.Fraction, 9), boundary.Label)).ToArray());
         Assert.Same(model.LaneAxis!.Boundaries, model.Boundaries);
     }
@@ -460,8 +542,9 @@ public class NightStripViewModelTests
         Assert.Equal(model.Ticks[0].Fraction, model.FirstFraction, 9);
         Assert.Equal(model.Ticks[^1].Fraction, model.LastFraction, 9);
 
+        // Night one's 252 minutes are marked hourly, night two's 126 every half hour.
         Assert.Equal(
-            ["22:00", "00:00", "02:00", "04:00", "22:00", "00:00", "02:00"],
+            ["21:00", "22:00", "23:00", "00:00", "01:00", "22:00", "22:30", "23:00", "23:30", "00:00"],
             model.AxisTicks.Select(tick => tick.Label).ToArray());
         Assert.Equal(model.AxisTicks.Select(tick => tick.Fraction).Order(), model.AxisTicks.Select(tick => tick.Fraction));
         Assert.Equal(model.AxisTicks, model.AxisLabelTicks);
@@ -487,6 +570,29 @@ public class NightStripViewModelTests
         Assert.Equal(["03-10", "03-13"], model.Boundaries.Select(boundary => boundary.Label).ToArray());
         Assert.Equal([0, 1, 2, 5, 6], model.Ticks.Select(tick => tick.FrameIndex).ToArray());
         Assert.Equal(2, model.Bands.Count);
+    }
+
+    // A failure is a merged night with no whole-night context, or one night's window drawn in
+    // the other's share.
+    [Fact]
+    public void Stitched_TheOverview_SetsTheNightsSideBySide_EachWithItsWindow()
+    {
+        // The whole nights are 20:00 to 05:00 and 21:00 to 04:00: 540 and 420 minutes of 960.
+        var overview = TwoNights().Overview!;
+
+        Assert.Equal(960d, overview.Minutes);
+        Assert.Equal(2, overview.Bands.Count);
+        Assert.Equal(40d / 960d, overview.Bands[0].Start, 9);
+        Assert.Equal(490d / 960d, overview.Bands[0].End, 9);
+        Assert.Equal(590d / 960d, overview.Bands[1].Start, 9);
+        Assert.Equal(905d / 960d, overview.Bands[1].End, 9);
+        Assert.Equal(2, overview.Windows.Count);
+        Assert.Equal(54d / 960d, overview.Windows[0].Start, 9);
+        Assert.Equal(306d / 960d, overview.Windows[0].End, 9);
+        Assert.Equal(597d / 960d, overview.Windows[1].Start, 9);
+        Assert.Equal(723d / 960d, overview.Windows[1].End, 9);
+        Assert.Empty(overview.Marks);
+        Assert.Equal("2 nights, each with its frames marked", overview.ToolTipText);
     }
 
     [Fact]

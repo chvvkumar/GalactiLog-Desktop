@@ -761,19 +761,23 @@ public static class HelpTopics
             + "the line's end, sends this night's coordinates and rotation to a NINA or Stellarium "
             + "instance set up under Settings, External tools. Under it, "
             + "the Session metrics section holds the per-filter table, the ranges, the comparison "
-            + "line and the sharpest frame, and keeps its open state; then come the timeline, the "
-            + "chart and the frames. Session notes are in the Details panel. When several nights "
+            + "line and the sharpest frame, and keeps its open state; then come the chart, with "
+            + "the timeline under it, and the frames. Session notes are in the Details panel. When several nights "
             + "are checked they show here as one night, laid end to end on one time axis with a "
             + "dashed line at the start of each night after the first."),
 
         new("target.session-metrics", "Metrics over the night",
-            "One point per frame per selected metric, in capture order, with a line at the "
-            + "primary metric's night median. The Guiding pill at the end of the pill row swaps "
-            + "the dots for the night's guide trace on the same axis. Drag the handle between the "
-            + "night charts and the frames table to trade chart height for frame rows; Up and "
-            + "Down move it from the keyboard, and a double click returns it to automatic. The "
-            + "height is kept per profile. The chart takes what the handle leaves under the "
-            + "timeline, never under 120 pixels; automatic gives it 180."),
+            "One point per frame per selected metric over the capture window, first frame to "
+            + "last, with a line at the primary metric's night median; the timeline under the "
+            + "plot is its clock, and the map in the header marks that window on the whole "
+            + "night. The Guiding pill at the end of the pill row swaps the dots for the night's "
+            + "guide trace on the same axis, the series move into a Series menu on a narrow "
+            + "pane, and the chevron folds the lane down to its header. Drag the handle between "
+            + "the night charts and the frames table to trade chart height for frame rows; Up "
+            + "and Down move it from the keyboard, and a double click returns it to automatic. "
+            + "The height is kept per profile. The lane takes what the handle leaves under the "
+            + "sections above it, never under 124 pixels; automatic gives it 180 where the "
+            + "table keeps six rows, and less on a shorter window."),
 
         new("target.guiding", "Guiding",
             "This night's PHD2 guide log, drawn in the chart's slot while the Guiding pill is "
