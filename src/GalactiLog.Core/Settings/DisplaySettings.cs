@@ -92,6 +92,10 @@ public sealed record TargetLayoutState
     /// <summary>The Session metrics section's disclosure; null is open.</summary>
     [JsonPropertyName("night_metrics_open")] public bool? NightMetricsOpen { get; init; }
 
+    /// <summary>The night lane's disclosure, the card holding the session chart and the timeline;
+    /// null is open, false leaves the card's header line alone.</summary>
+    [JsonPropertyName("lane_open")] public bool? LaneOpen { get; init; }
+
     /// <summary>The retired Session notes section's disclosure. No longer read: the notes are in
     /// the Details drawer since the night pane round; kept so a stored document round-trips.</summary>
     [JsonPropertyName("notes_open")] public bool? NotesOpen { get; init; }

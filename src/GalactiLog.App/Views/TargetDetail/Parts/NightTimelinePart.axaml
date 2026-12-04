@@ -6,8 +6,10 @@
              x:Name="Root"
              x:DataType="detail:SessionCardViewModel"
              IsVisible="{Binding HasNightStrip}">
-  <!-- The night's signature graphic, absent before the first load rather than drawn empty; the
-       root repeats the condition so the host's margin is not reserved for an absent strip. -->
+  <!-- The night's signature graphic in its compact form, under the lane's plot as its time axis:
+       the frame ticks, the astronomical-night band and the clock, over the capture window the
+       plot spans. Absent before the first load rather than drawn empty; the root repeats the
+       condition so the host reserves nothing for an absent strip. -->
   <ContentControl x:Name="NightStripRegion"
                   Content="{Binding NightStrip}"
                   IsVisible="{Binding HasNightStrip}">
@@ -15,7 +17,7 @@
       <DataTemplate DataType="detail:NightStripViewModel">
         <controls:NightStrip Model="{Binding}"
                              LaneAxis="{Binding $parent[UserControl].((detail:SessionCardViewModel)DataContext).LaneAxis}"
-                             Height="72"
+                             IsCompact="True"
                              TextElement.FontFamily="{StaticResource FontMono}"
                              BandBrush="{DynamicResource ColorBorderDefault}"
                              AxisBrush="{DynamicResource ColorBorderEmphasis}"

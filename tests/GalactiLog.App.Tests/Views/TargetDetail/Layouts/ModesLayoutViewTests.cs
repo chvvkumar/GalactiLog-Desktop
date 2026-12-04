@@ -305,12 +305,16 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         }
     }
 
-    // R15: the chart is whole at rest and the rows give way before it. The Session metrics header line
-    // costs the seventh row at 852 (6.9 rows measure); at 720 one row measures at 1280 (1.67) and 20 px
-    // of a row at 1232, whose narrower right region wraps the frames toolbar.
+    // The frames keep their rows at rest: the night lane is one card of 180 at most, and on a short
+    // window it gives height back, down to its floor, before the table has fewer than six rows. 10
+    // rows measure at 852 (the lane at its default) and 6 at the 720 pixel height floor at both
+    // widths (the lane at 154 at 1280, and at 130 at 1232, whose narrower right region wraps the
+    // frames toolbar); at 600 the lane is at its floor and 3 rows are left.
     [AvaloniaTheory]
-    [InlineData(1552d, 852d, 6)]
-    [InlineData(NarrowWidth, 720d, 0)]
+    [InlineData(1552d, 852d, 10)]
+    [InlineData(1280d, 720d, 6)]
+    [InlineData(NarrowWidth, 720d, 6)]
+    [InlineData(1280d, 600d, 3)]
     public void NightReview_TheFramesTableKeepsItsRows_AndTheLanesScrollInTheirOwnRegion(double width, double height, int least)
     {
         // Red if the frames table is left fewer rows than its floor at this size, the lanes do not
@@ -320,6 +324,7 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         var rows = view.Named<FramesPart>("FramesPart").Named<ListBox>("FrameRows");
         var first = rows.ContainerFromIndex(0);
         Assert.NotNull(first);
+        output.WriteLine($"{width} x {height}: rows {rows.Bounds.Height / first!.Bounds.Height:0.##} of {first.Bounds.Height}, lane {view.Named<Control>("LaneCard").Bounds.Height}");
         Assert.True(rows.Bounds.Height >= (least * first!.Bounds.Height) - 0.5,
             $"the frames table is {rows.Bounds.Height} tall for rows of {first.Bounds.Height} at {width} x {height}");
         Assert.Equal(1, VerticalBars(view.Named<Control>("LanesRegion")));
@@ -327,48 +332,70 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public void NightReview_At720_TheTimelineAndTheMetricsLanesTopAreInTheLanesViewportAtRest()
+    public void NightReview_At720_TheWholeLaneIsInTheLanesViewportAtRest_AndIsOneCard()
     {
-        // Red if the lanes region is too short to show the whole timeline and the top of the
-        // metrics lane without scrolling, or the lane's host gives the chart less than 180 px.
+        // Red if the lanes region is too short to show the lane (its header line, the plot and the
+        // timeline under it) without scrolling, the lane is under its floor, or the chart and the
+        // timeline are no longer one card with the timeline under the plot at the plot's x.
         using var mounted = Mount(NarrowWidth, 720, realNight: true);
         CloseNightMetrics(mounted);
         var view = mounted.View;
         var lanes = view.Named<ScrollViewer>("LanesRegion");
+        var card = view.Named<Border>("LaneCard");
+        var lane = BoundsIn(card, lanes);
         var timeline = BoundsIn(view.Named<NightTimelinePart>("NightTimelinePart"), lanes);
         var metrics = BoundsIn(view.Named<NightMetricsPart>("NightMetricsPart"), lanes);
 
         Assert.Equal(0d, lanes.Offset.Y);
-        Assert.True(lanes.Bounds.Height >= view.LanesFloor - 0.5, $"the lanes region is {lanes.Bounds.Height} tall");
-        Assert.True(timeline.Top >= 0d && timeline.Bottom <= lanes.Bounds.Height + 0.5,
-            $"the timeline spans {timeline.Top} to {timeline.Bottom} in a {lanes.Bounds.Height} viewport");
-        Assert.True(metrics.Top < lanes.Bounds.Height, $"the metrics lane starts at {metrics.Top} in a {lanes.Bounds.Height} viewport");
-        Assert.True(metrics.Height >= 180d - 0.5, $"the metrics lane is {metrics.Height} tall");
+        Assert.True(lane.Top >= 0d && lane.Bottom <= lanes.Bounds.Height + 0.5,
+            $"the lane spans {lane.Top} to {lane.Bottom} in a {lanes.Bounds.Height} viewport");
+        Assert.True(lane.Height >= ModesLayoutView.ChartFloor - 0.5, $"the lane is {lane.Height} tall");
+        Assert.Contains("card", card.Classes);
+        Assert.Contains(card, view.Named<NightTimelinePart>("NightTimelinePart").GetVisualAncestors());
+        Assert.Contains(card, view.Named<NightMetricsPart>("NightMetricsPart").GetVisualAncestors());
+        Assert.Equal(metrics.Bottom, timeline.Top, 0.5);
+        Assert.Equal(metrics.Left, timeline.Left, 0.5);
+        Assert.Equal(metrics.Width, timeline.Width, 0.5);
+        Assert.Equal(NightStrip.CompactHeight, timeline.Height, 0.5);
+        Assert.True(timeline.Bottom <= lane.Bottom + 0.5, $"the timeline ends at {timeline.Bottom}, the lane at {lane.Bottom}");
+
+        // The chart draws no card of its own inside the lane's.
+        Assert.DoesNotContain("card", view.Named<NightMetricsPart>("NightMetricsPart").Named<Border>("ChartCard").Classes);
     }
 
+    // The lane is whole at rest and gives its height back before the rows go: 180 while the table
+    // has six rows and more, down to its floor of 124 on a shorter window, and only then fewer rows.
+    // The plot is what the card leaves under its header line and over the timeline: 102 of 180,
+    // 46 of 124.
     [AvaloniaTheory]
-    [InlineData(1280d, 720d, 1)]
-    [InlineData(1600d, 900d, 7)]
-    public void NightReview_ThePerFrameChartIsWholeAtRest_AndTheRowsGiveWayBeforeIt(double width, double height, int least)
+    [InlineData(1600d, 900d, 11, ModesLayoutView.ChartHeightDefault)]
+    [InlineData(1280d, 800d, 7, ModesLayoutView.ChartHeightDefault)]
+    [InlineData(1280d, 720d, 6, 154d)]
+    [InlineData(1280d, 600d, 3, ModesLayoutView.ChartFloor)]
+    public void NightReview_TheLaneIsWholeAtRest_AndGivesHeightBackBeforeTheRowsGo(double width, double height, int least, double lane)
     {
-        // Red if the per-frame chart's plot is cut by the lanes viewport at rest, or the frames
-        // table shows fewer rows than this size keeps.
+        // Red if the lane's plot is cut by the lanes viewport at rest, the lane is not the height
+        // this size gives it, or the frames table shows fewer rows than this size keeps.
         using var mounted = Mount(width, height, realNight: true);
         CloseNightMetrics(mounted);
         var view = mounted.View;
         var lanes = view.Named<ScrollViewer>("LanesRegion");
+        var card = view.Named<Control>("LaneCard");
         var plot = BoundsIn(view.Named<NightMetricsPart>("NightMetricsPart").Named<Control>("PlotHost"), lanes);
         var frames = view.Named<FramesPart>("FramesPart");
         var rows = frames.Named<ListBox>("FrameRows");
         var row = rows.ContainerFromIndex(0)!.Bounds.Height;
         var chrome = BoundsIn(frames.Named<Control>("FrameTableHeader"), frames).Top;
-        output.WriteLine($"{width} x {height}: lanes {lanes.Bounds.Height}, plot {plot}, chrome {chrome}, rows {rows.Bounds.Height / row:0.##} of {row}");
+        output.WriteLine($"{width} x {height}: lanes {lanes.Bounds.Height}, lane {card.Bounds.Height}, plot {plot}, chrome {chrome}, rows {rows.Bounds.Height / row:0.##} of {row}");
 
         Assert.Equal(0d, lanes.Offset.Y);
-        Assert.True(plot.Height >= 100d - 0.5, $"the plot is {plot.Height} tall");
+        Assert.Equal(lane, card.Bounds.Height, 1d);
+        Assert.True(plot.Height >= 40d - 0.5, $"the plot is {plot.Height} tall");
         Assert.True(plot.Top >= -0.5 && plot.Bottom <= lanes.Bounds.Height + 0.5,
             $"the plot spans {plot.Top} to {plot.Bottom} in a {lanes.Bounds.Height} lanes viewport");
         Assert.True(rows.Bounds.Height >= (least * row) - 0.5, $"the frames table is {rows.Bounds.Height} tall for rows of {row}");
+        Assert.True(least >= ModesLayoutView.FrameRowsAtRest || card.Bounds.Height <= ModesLayoutView.ChartFloor + 1d,
+            $"the lane keeps {card.Bounds.Height} while the table has {rows.Bounds.Height / row:0.##} rows");
         Assert.True(Overflow(view) <= 0.5, $"the layout's content runs {Overflow(view)} past its {view.Bounds.Height}");
     }
 
@@ -403,8 +430,8 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
     }
 
     [AvaloniaTheory]
-    [InlineData(1280d, 720d, 0, 740d)]
-    [InlineData(1600d, 900d, 7, 0d)]
+    [InlineData(1280d, 720d, 6, 740d)]
+    [InlineData(1600d, 900d, 11, 0d)]
     public void NightReview_ATwoRigNightWithFourFindings_KeepsTheChartWholeAndItsRows_UnderTwoChromeLines(double width, double height, int least, double right)
     {
         // Red if a two-rig night with four findings cuts the chart, leaves fewer full frame rows than
@@ -430,7 +457,7 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         var chrome = BoundsIn(frames.Named<Control>("FrameTableHeader"), frames).Top;
         output.WriteLine($"{width} x {height}: compact {frames.IsCompact}, lanes {lanes.Bounds.Height}, plot {plot}, chrome {chrome}, rows {rows.Bounds.Height / row:0.##} of {row}");
 
-        Assert.True(plot.Height >= 100d - 0.5 && plot.Top >= -0.5 && plot.Bottom <= lanes.Bounds.Height + 0.5,
+        Assert.True(plot.Height >= 40d - 0.5 && plot.Top >= -0.5 && plot.Bottom <= lanes.Bounds.Height + 0.5,
             $"the plot spans {plot.Top} to {plot.Bottom} in a {lanes.Bounds.Height} lanes viewport");
         var line = frames.Named<Control>("FramesChrome").Bounds.Height;
         var toolbar = frames.Named<Control>("FrameTableToolbar").Bounds.Height;
@@ -847,16 +874,16 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
     [AvaloniaFact]
     public void NightReview_WithNothingStored_TheLanesCapIsTheFloor_AndFollowsTheTextSize()
     {
-        // Red if the lanes' cap with nothing stored is other than the floor (the chart at 180 under
-        // the timeline, the frames taking the rest), or keeps the floor it took before a larger text
-        // size grew the lanes above the chart.
+        // Red if the lanes' cap with nothing stored, on a window with room, is other than the floor
+        // (the night lane at 180 under the sections, the frames taking the rest), or keeps the floor
+        // it took before a larger text size grew the lanes above the lane's card.
         using var mounted = Mount(null, 1400, realNight: true);
         var view = mounted.View;
 
         double AssertTheCap()
         {
             var cap = view.Named<ScrollViewer>("LanesRegion").MaxHeight;
-            var chart = view.Named<Control>("NightMetricsPart").Bounds.Height;
+            var chart = view.Named<Control>("LaneCard").Bounds.Height;
             output.WriteLine($"font {view.FontSize}: floor {view.LanesFloor}, cap {cap}, chart {chart}");
             Assert.Equal(view.LanesFloor, cap, 1d);
             Assert.Equal(ModesLayoutView.ChartHeightDefault, chart, 1d);
@@ -1236,8 +1263,8 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         var timeline = BoundsIn(view.Named<NightTimelinePart>("NightTimelinePart"), lanes);
         var chart = BoundsIn(view.Named<NightMetricsPart>("NightMetricsPart"), lanes);
         output.WriteLine($"header {header}, section {section}, header line {((NightMetricsSection)metrics).HeaderHeight}, timeline {timeline}, chart {chart}, lanes {lanes.Bounds.Height}, floor {view.LanesFloor}");
-        Assert.True(header.Bottom <= section.Top + 0.5 && section.Bottom <= timeline.Top + 0.5, $"header {header}, metrics {section}, timeline {timeline}");
-        Assert.True(timeline.Bottom <= chart.Top + 0.5, $"timeline {timeline}, chart {chart}");
+        Assert.True(header.Bottom <= section.Top + 0.5 && section.Bottom <= chart.Top + 0.5, $"header {header}, metrics {section}, chart {chart}");
+        Assert.True(chart.Bottom <= timeline.Top + 0.5, $"chart {chart}, timeline {timeline}");
         Assert.Empty(mounted.Harness.DisplayWrites);
 
         metrics.IsExpanded = false;
@@ -1254,6 +1281,157 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         var metrics = mounted.View.Named<Expander>("NightMetricsSection");
         Assert.False(metrics.IsExpanded);
         Assert.Empty(mounted.Harness.DisplayWrites);
+    }
+
+    // ---- The night lane's fold: the chevron in the card's header line. ----
+
+    private static ToggleButton LaneToggle(ModesLayoutView view)
+        => view.Named<NightMetricsPart>("NightMetricsPart").GetVisualDescendants().OfType<ToggleButton>().Single(button => button.Name == "LaneToggle");
+
+    [AvaloniaTheory]
+    [InlineData(1280d, 720d)]
+    [InlineData(1280d, 600d)]
+    public void TheLaneChevron_FoldsTheLaneToItsHeaderLine_GivesTheRowsTheRoom_AndStores(double width, double height)
+    {
+        // Red if the fold leaves the plot or the timeline drawn, takes the pills with them, gives
+        // the frames less than the lane's height back, leaves a handle that can store a height
+        // against the folded card, or is not written; or if unfolding does not restore the lane.
+        using var mounted = Mount(width, height, realNight: true);
+        CloseNightMetrics(mounted);
+        var view = mounted.View;
+        var card = view.Named<Border>("LaneCard");
+        var part = view.Named<NightMetricsPart>("NightMetricsPart");
+        var lanes = view.Named<ScrollViewer>("LanesRegion");
+        var rows = view.Named<FramesPart>("FramesPart").Named<ListBox>("FrameRows");
+        var row = rows.ContainerFromIndex(0)!.Bounds.Height;
+        var open = card.Bounds.Height;
+        var rowsOpen = rows.Bounds.Height;
+        var writes = mounted.Harness.DisplayWrites.Count;
+        Assert.True(part.IsOpen);
+        Assert.True(LaneToggle(view).IsChecked);
+
+        LaneToggle(view).IsChecked = false;
+        mounted.Settle();
+
+        var line = part.Named<Control>("Header").Bounds.Height;
+        output.WriteLine($"{width} x {height}: lane {open} open, {card.Bounds.Height} folded over a line of {line}; rows {rowsOpen / row:0.##} open, {rows.Bounds.Height / row:0.##} folded");
+        Assert.False(part.IsOpen);
+        Assert.False(part.Named<Control>("PlotHost").IsEffectivelyVisible);
+        Assert.False(view.Named<NightTimelinePart>("NightTimelinePart").IsEffectivelyVisible);
+        Assert.True(part.Named<ToggleButton>("GuidingPill").IsEffectivelyVisible);
+        Assert.True(LaneToggle(view).IsEffectivelyVisible);
+        Assert.Equal(line + card.Padding.Top + card.Padding.Bottom + card.BorderThickness.Top + card.BorderThickness.Bottom, card.Bounds.Height, 0.5);
+        Assert.True(card.Bounds.Height <= 32d, $"the folded lane is {card.Bounds.Height} tall");
+        Assert.Equal(BoundsIn(card, lanes).Bottom, lanes.Bounds.Height, 1d);
+        Assert.Equal(rowsOpen + (open - card.Bounds.Height), rows.Bounds.Height, 1.5d);
+        Assert.True(rows.Bounds.Height >= rowsOpen + (3 * row) - 0.5, $"the fold gave the table {rows.Bounds.Height - rowsOpen} px");
+        Assert.False(view.Named<LanesHandle>("LanesHandle").IsEnabled);
+        Assert.True(Overflow(view) <= 0.5, $"the layout's content runs {Overflow(view)} past its {view.Bounds.Height}");
+        Assert.Equal(writes + 1, mounted.Harness.DisplayWrites.Count);
+        Assert.Contains("\"lane_open\":false", Replayed(mounted), StringComparison.Ordinal);
+        Assert.Null(mounted.Page.TargetPage.LanesHeight("modes"));
+
+        LaneToggle(view).IsChecked = true;
+        mounted.Settle();
+
+        Assert.True(part.IsOpen);
+        Assert.Equal(open, card.Bounds.Height, 1d);
+        Assert.Equal(rowsOpen, rows.Bounds.Height, 1.5d);
+        Assert.True(part.Named<Control>("PlotHost").IsEffectivelyVisible);
+        Assert.True(view.Named<NightTimelinePart>("NightTimelinePart").IsEffectivelyVisible);
+        Assert.True(view.Named<LanesHandle>("LanesHandle").IsEnabled);
+        Assert.Contains("\"lane_open\":true", Replayed(mounted), StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void TheLane_OpensAsStored_WithoutAWrite_AndIsOpenWithNothingStored()
+    {
+        // Red if a stored fold is not applied, applying it queues a write, or the lane is folded
+        // for a user who has stored nothing.
+        using (var fresh = Mount(1280, 720, realNight: true))
+        {
+            Assert.True(fresh.View.Named<NightMetricsPart>("NightMetricsPart").IsOpen);
+            Assert.Empty(fresh.Harness.DisplayWrites);
+        }
+
+        var seed = StoredModes("{\"sidebar_width\":472,\"night_metrics_open\":false,\"lane_open\":false}");
+        using var mounted = Mount(1280, 720, realNight: true, stored: seed);
+        var view = mounted.View;
+
+        Assert.False(view.Named<NightMetricsPart>("NightMetricsPart").IsOpen);
+        Assert.False(LaneToggle(view).IsChecked);
+        Assert.False(view.Named<NightTimelinePart>("NightTimelinePart").IsEffectivelyVisible);
+        Assert.True(view.Named<Control>("LaneCard").Bounds.Height <= 32d, $"the stored fold left the lane {view.Named<Control>("LaneCard").Bounds.Height} tall");
+        Assert.Empty(mounted.Harness.DisplayWrites);
+    }
+
+    [AvaloniaFact]
+    public void AFoldedLane_WithTheMetricsSectionOpen_KeepsTheLanesCapped_AndScrollsThem()
+    {
+        // Red if folding the lane lifts the cap off the lanes, so the Session metrics section's
+        // open body pushes the frames table down instead of scrolling (R2, R15).
+        using var mounted = Mount(1280, 720, realNight: true);
+        var view = mounted.View;
+        var lanes = view.Named<ScrollViewer>("LanesRegion");
+        Assert.True(view.Named<Expander>("NightMetricsSection").IsExpanded);
+
+        LaneToggle(view).IsChecked = false;
+        mounted.Settle();
+
+        Assert.Equal(view.LanesFloor, lanes.Bounds.Height, 1d);
+        Assert.True(lanes.Bounds.Height <= 100d, $"the lanes are {lanes.Bounds.Height} tall with the lane folded");
+        Assert.True(lanes.Extent.Height > lanes.Viewport.Height + 20d, $"extent {lanes.Extent.Height}, viewport {lanes.Viewport.Height}");
+        Assert.True(Overflow(view) <= 0.5, $"the layout's content runs {Overflow(view)} past its {view.Bounds.Height}");
+    }
+
+    [AvaloniaFact]
+    public async Task ALaneFold_QueuesAWriteTheWriterCanRunOffTheUiThread()
+    {
+        // Red if the queued write reads the part inside the writer's thread (R19's shape).
+        using var mounted = Mount(1900, 900, realNight: true);
+        LaneToggle(mounted.View).IsChecked = false;
+        mounted.Settle();
+        var write = Assert.Single(mounted.Harness.DisplayWrites);
+
+        var written = await Task.Run(() => write(new DisplaySettings()));
+
+        Assert.False(written.TargetPage.Layouts["modes"].LaneOpen);
+        Assert.Contains("\"lane_open\":false", JsonSerializer.Serialize(written.TargetPage.Layouts["modes"]), StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void AtTheRightRegionsFloor_TheLaneHeaderIsOneLine_WithTheSeriesInAMenu()
+    {
+        // Red if, with the right region at its 682 pixel floor, the lane's pills wrap to a second
+        // line, a header control runs past the card, or the series cannot be reached.
+        using var mounted = Mount(1280, 720, realNight: true);
+        var view = mounted.View;
+        mounted.Window.Width -= view.Named<Control>("RightRegion").Bounds.Width - ModesLayoutView.FramesFloor;
+        mounted.Settle();
+        mounted.Settle();
+        Assert.Equal(ModesLayoutView.FramesFloor, view.Named<Control>("RightRegion").Bounds.Width, 1d);
+        CloseNightMetrics(mounted);
+
+        var card = view.Named<Border>("LaneCard");
+        var part = view.Named<NightMetricsPart>("NightMetricsPart");
+        var chart = part.GetVisualDescendants().OfType<MetricChartView>().Single();
+        var row = part.Named<WrapPanel>("PillRow");
+        var pill = part.Named<ToggleButton>("GuidingPill");
+        output.WriteLine($"row {row.Bounds}, pill {pill.Bounds}, series in menu {chart.SeriesInMenu}, scope in menu {chart.ScopeInMenu}");
+
+        Assert.True(chart.SeriesInMenu);
+        Assert.True(part.Named<Button>("MetricsMenu").IsEffectivelyVisible);
+        Assert.Equal(pill.Bounds.Height, row.Bounds.Height, 0.5);
+        Assert.Equal(row.Bounds.Height, part.Named<Control>("Header").Bounds.Height, 0.5);
+        foreach (var control in part.Named<Control>("Header").GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible))
+        {
+            var box = BoundsIn(control, card);
+            Assert.True(box.Left >= -0.5 && box.Right <= card.Bounds.Width + 0.5, $"{control.Name ?? control.GetType().Name} spans {box.Left} to {box.Right} in a card of {card.Bounds.Width}");
+            Assert.True(box.Top >= -0.5 && box.Bottom <= BoundsIn(part.Named<Control>("Header"), card).Bottom + 0.5, $"{control.Name ?? control.GetType().Name} spans {box.Top} to {box.Bottom}, off the header line");
+        }
+
+        Assert.True(BoundsIn(LaneToggle(view), card).Right <= card.Bounds.Width + 0.5);
+        Assert.True(BoundsIn(LaneToggle(view), card).Left >= BoundsIn(row, card).Right - 0.5, "the chevron is not at the line's end, past the pills");
     }
 
     [AvaloniaFact]
@@ -1315,7 +1493,7 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         var layout = written.TargetPage.Layouts["modes"];
         Assert.Equal(lanes + LanesHandle.KeyStep, layout.LanesHeight!.Value, 1d);
         Assert.Null(layout.ChartHeight);
-        Assert.Equal(ModesLayoutView.ChartHeightDefault + LanesHandle.KeyStep, mounted.View.Named<Control>("NightMetricsPart").Bounds.Height, 1d);
+        Assert.Equal(ModesLayoutView.ChartHeightDefault + LanesHandle.KeyStep, mounted.View.Named<Control>("LaneCard").Bounds.Height, 1d);
     }
 
     [AvaloniaFact]
@@ -1330,7 +1508,7 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         var region = view.Named<Grid>("NightReviewRegion");
         var lanes = view.Named<ScrollViewer>("LanesRegion");
         var metrics = view.Named<Expander>("NightMetricsSection");
-        var chart = view.Named<Control>("NightMetricsPart");
+        var chart = view.Named<Control>("LaneCard");
         var frames = view.Named<Control>("FramesRegion");
 
         metrics.IsExpanded = false;

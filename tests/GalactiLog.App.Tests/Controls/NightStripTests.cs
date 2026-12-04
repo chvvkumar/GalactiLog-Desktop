@@ -196,13 +196,97 @@ public class NightStripTests
         window.Close();
     }
 
-    // A failure is a night too short to hold an even-hour mark drawing no clock label, only
-    // "first" and "last".
+    // ---- The compact form: the strip under a chart as its time axis. ----
+
+    private static (Window Window, NightStrip Strip) ShowCompact(NightStripViewModel model)
+    {
+        var (window, strip) = Show(model);
+        strip.IsCompact = true;
+        strip.ActiveBrush = Ink;
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+        return (window, strip);
+    }
+
     [AvaloniaFact]
-    public void NightStrip_OnAOneHourNight_LabelsItsTwoEnds()
+    public void NightStrip_Compact_IsFortyFourPixelsTall_AndKeepsTheTicksTheBandAndTheClock()
+    {
+        // Red if the compact strip keeps the full form's height, or loses a tick, the band or the
+        // clock labels with the line it gave up.
+        var model = BandedModel();
+        var (window, strip) = ShowCompact(model);
+
+        Assert.Equal(NightStrip.CompactHeight, strip.DesiredSize.Height, 3);
+        Assert.Equal(NightStrip.CompactHeight, strip.Bounds.Height, 3);
+        Assert.Equal(model.Ticks.Count, strip.LastDrawOrder.Count);
+        Assert.Equal(1, strip.LastBandCount);
+        Assert.Equal(model.AxisLabelTicks.Select(tick => tick.Label), strip.LastAxisLabels);
+        Assert.NotEmpty(strip.LastAxisLabels);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void NightStrip_Compact_WritesNoFirstLastOrBandLabel()
+    {
+        // Red if a label is still written into the line above the band the compact form has not got.
+        var (window, strip) = ShowCompact(BandedModel());
+
+        Assert.Null(strip.LastEdgeLabelDrawOrdinal);
+        Assert.Empty(strip.LastBandLabels);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void NightStrip_Compact_EveryTickIsInsideTheControl_AnOutlierTaller_AndTheActiveOneTallest()
+    {
+        // Red if a compact tick is drawn with the full form's figures, which run past 44 pixels.
+        var model = BandedModel();
+        var (window, strip) = ShowCompact(model);
+        var ordinary = strip.GeometryFor(model.Ticks[0]).Rect;
+        var outlier = strip.GeometryFor(model.Ticks.Single(tick => tick.IsOutlier)).Rect;
+
+        model.SetActiveFrame(model.Ticks[0].FrameIndex);
+        Dispatcher.UIThread.RunJobs();
+        var active = strip.GeometryFor(model.Ticks[0]).Rect;
+
+        foreach (var rect in new[] { ordinary, outlier, active })
+        {
+            Assert.True(rect.Top >= 0d && rect.Bottom <= NightStrip.CompactHeight, $"the tick {rect} leaves the compact strip");
+        }
+
+        Assert.True(outlier.Height > ordinary.Height, $"outlier {outlier.Height}, ordinary {ordinary.Height}");
+        Assert.Equal(ordinary.Bottom, outlier.Bottom, 6);
+        Assert.True(active.Top < outlier.Top && active.Bottom > outlier.Bottom, $"active {active}, outlier {outlier}");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void NightStrip_Compact_APressOnATick_StillSelectsItsFrame()
+    {
+        var model = Model();
+        var (window, strip) = ShowCompact(model);
+        var raised = new List<int>();
+        model.FrameSelected += (_, index) => raised.Add(index);
+        var local = new Point(strip.X(model.Ticks[1].Fraction), NightStrip.CompactHeight / 2d);
+        var at = strip.TranslatePoint(local, window) ?? local;
+
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal([model.Ticks[1].FrameIndex], raised);
+        window.Close();
+    }
+
+    // A failure is a night too short to hold a clock mark drawing no clock label, only "first"
+    // and "last". Frames at 19:06 and 19:08 with the least margin are a window of 19:05 to 19:09,
+    // which holds no five-minute mark strictly inside it.
+    [AvaloniaFact]
+    public void NightStrip_OnANightTooShortForAMark_LabelsItsTwoEnds()
     {
         var model = new NightStripViewModel(
-            [Frame(10, 19, 5), Frame(10, 19, 50)],
+            [Frame(10, 19, 6), Frame(10, 19, 8)],
             new Dictionary<string, ImmutableSolidColorBrush> { ["L"] = Ink },
             Ink,
             null,
@@ -212,16 +296,16 @@ public class NightStripTests
         var (window, strip) = Show(model);
 
         Assert.Empty(model.AxisTicks);
-        Assert.Equal(["19:00", "20:00"], strip.LastAxisLabels);
+        Assert.Equal(["19:05", "19:09"], strip.LastAxisLabels);
         window.Close();
     }
 
     // A failure is the end label printed over the start label in a pane too narrow for both.
     [AvaloniaFact]
-    public void NightStrip_OnAOneHourNight_InANarrowPane_DropsTheEndLabel()
+    public void NightStrip_OnANightTooShortForAMark_InANarrowPane_DropsTheEndLabel()
     {
         var model = new NightStripViewModel(
-            [Frame(10, 19, 5), Frame(10, 19, 50)],
+            [Frame(10, 19, 6), Frame(10, 19, 8)],
             new Dictionary<string, ImmutableSolidColorBrush> { ["L"] = Ink },
             Ink,
             null,
@@ -234,7 +318,7 @@ public class NightStripTests
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal(["19:00"], strip.LastAxisLabels);
+        Assert.Equal(["19:05"], strip.LastAxisLabels);
         window.Close();
     }
 

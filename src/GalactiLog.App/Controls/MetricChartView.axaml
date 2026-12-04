@@ -52,20 +52,45 @@
     <Style Selector="Border#ChartCard.card StackPanel#SessionScope, Border#ChartCard.card StackPanel#GuidingStats, Border#ChartCard.card TextBlock#EmptyState">
       <Setter Property="Margin" Value="8,8,8,0" />
     </Style>
+
+    <!-- The compact form, for a chart whose host draws the card and wants the pill row as that
+         card's one header line: the theme's compact pills, the same 8 pixel inset the card form
+         gives the text rows, and the three menus that stand in for a pill strip the line has no
+         room for. The plot keeps the host's full width, for the lane axis' sake as above. The
+         row's one-line cap and which strips are menus are the code-behind's, since both follow
+         measured widths. -->
+    <Style Selector="controls|MetricChartView.compact WrapPanel#PillRow">
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="controls|MetricChartView.compact ContentControl#HeaderEndHost">
+      <Setter Property="Margin" Value="8,0,4,0" />
+    </Style>
+    <Style Selector="controls|MetricChartView.compact StackPanel#SessionScope, controls|MetricChartView.compact StackPanel#GuidingStats, controls|MetricChartView.compact TextBlock#EmptyState">
+      <Setter Property="Margin" Value="8,4,8,0" />
+    </Style>
+    <Style Selector="StackPanel.menu-list CheckBox">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="6,0,0,0" />
+    </Style>
   </UserControl.Styles>
 
   <!-- The overlaid chart sits in a card (ui-polish Task 6, visual-craft F1 and F9), so the pill row
        and the plot read as one framed section rather than a lighter rectangle on the page. The
        laned form takes none: its lanes are already titled charts of their own, and at the
-       720 pixel height floor the card's height is the second Compare lane. The styles above carry the
-       card's padding and the text rows' inset, since a local value would beat them. -->
-  <Border x:Name="ChartCard" Classes.card="{Binding !$parent[controls:MetricChartView].IsLaned}">
-  <Grid RowDefinitions="Auto,Auto,Auto,*">
+       720 pixel height floor the card's height is the second Compare lane. The compact form takes
+       none either: its host draws one card around it and the timeline. The code-behind sets the
+       class from the two; the styles above carry the card's padding and the text rows' inset,
+       since a local value would beat them. -->
+  <Border x:Name="ChartCard">
+  <Grid RowDefinitions="Auto,*">
+    <!-- The header line: the pill row, and at its right end whatever the host docks there. -->
+    <Grid x:Name="Header" Grid.Row="0" ColumnDefinitions="*,Auto">
     <!-- R9's one pill row. The two strips keep their own names, their own sources and their own
          templates; what changed is that they sit side by side with a 1 px rule between them
          instead of stacking, and that a pill is a flat outline with a 7 px filled dot in its
          colour instead of a 2 px tinted border. -->
-    <WrapPanel Grid.Row="0" x:Name="PillRow" Orientation="Horizontal">
+    <WrapPanel Grid.Column="0" x:Name="PillRow" Orientation="Horizontal">
       <!-- Spec 13's selected-metric set, as the same ToggleOptionViewModel pills the dashboard's
            filter panel uses, each dotted with the metric-* token its series is drawn in. Toggling
            one writes graph.enabled_metrics through the shared selection's single write chain.
@@ -74,6 +99,7 @@
                     Margin="0,0,10,0"
                     ItemsSource="{Binding MetricPills}"
                     IsEnabled="{Binding !ShowsGuiding}"
+                    IsVisible="{Binding !$parent[controls:MetricChartView].SeriesInMenu}"
                     VerticalAlignment="Center">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
@@ -84,8 +110,8 @@
           <DataTemplate x:DataType="detail:MetricPill">
             <ToggleButton IsChecked="{Binding Toggle.IsSelected, Mode=TwoWay}"
                           Margin="0,0,4,0"
-                          Padding="8,3"
-                          Classes="metric">
+                          Classes="metric"
+                          Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Ellipse Width="7" Height="7" Fill="{Binding Tint}" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Toggle.Label}" />
@@ -94,6 +120,67 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+
+      <!-- The metric pills as one menu, in the compact form when the line cannot hold the strip:
+           the button carries the dots of the series that are on, and its flyout lists every series
+           with a check mark bound to the same toggle a pill is. -->
+      <Button x:Name="MetricsMenu"
+              Classes="sm"
+              MinHeight="22"
+              Padding="6,0"
+              Margin="0,0,10,0"
+              VerticalAlignment="Center"
+              ToolTip.Tip="Choose the series the chart draws"
+              IsEnabled="{Binding !ShowsGuiding}"
+              IsVisible="{Binding $parent[controls:MetricChartView].SeriesInMenu}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ItemsControl ItemsSource="{Binding MetricPills}" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="detail:MetricPill">
+                <Ellipse Width="7"
+                         Height="7"
+                         Margin="0,0,2,0"
+                         Fill="{Binding Tint}"
+                         IsVisible="{Binding Toggle.IsSelected}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="Series" VerticalAlignment="Center" />
+          <Path Data="{StaticResource IconChevronDown}"
+                Width="10"
+                Height="10"
+                Stretch="Uniform"
+                VerticalAlignment="Center"
+                Stroke="{DynamicResource ColorTextTertiary}"
+                StrokeThickness="1.5" />
+        </StackPanel>
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <ItemsControl x:Name="MetricsMenuList" ItemsSource="{Binding MetricPills}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Classes="menu-list" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="detail:MetricPill">
+                  <CheckBox IsChecked="{Binding Toggle.IsSelected, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Ellipse Width="7" Height="7" Fill="{Binding Tint}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Toggle.Label}" />
+                    </StackPanel>
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
 
       <Border Width="1"
               VerticalAlignment="Stretch"
@@ -107,8 +194,13 @@
       <ItemsControl x:Name="FilterPills"
                     Margin="0,0,10,0"
                     ItemsSource="{Binding Selection.Filters}"
-                    IsVisible="{Binding !ShowsGuiding}"
                     VerticalAlignment="Center">
+        <ItemsControl.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="!ShowsGuiding" />
+            <Binding Path="!$parent[controls:MetricChartView].ScopeInMenu" />
+          </MultiBinding>
+        </ItemsControl.IsVisible>
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <WrapPanel />
@@ -118,8 +210,8 @@
           <DataTemplate x:DataType="dash:ToggleOptionViewModel">
             <ToggleButton IsChecked="{Binding IsSelected, Mode=TwoWay}"
                           Margin="0,0,4,0"
-                          Padding="8,3"
-                          Classes="metric">
+                          Classes="metric"
+                          Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Ellipse Width="7"
                          Height="7"
@@ -133,6 +225,77 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
+      <!-- The filter pills as one menu, the second strip the compact form folds away: the scope
+           (overall and each filter) with a check mark per entry, on the pills' own toggles. -->
+      <Button x:Name="FiltersMenu"
+              Classes="sm"
+              MinHeight="22"
+              Padding="6,0"
+              Margin="0,0,10,0"
+              VerticalAlignment="Center"
+              ToolTip.Tip="Choose overall, or the filters the chart splits by">
+        <Button.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="!ShowsGuiding" />
+            <Binding Path="$parent[controls:MetricChartView].ScopeInMenu" />
+          </MultiBinding>
+        </Button.IsVisible>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ItemsControl ItemsSource="{Binding Selection.Filters}" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="dash:ToggleOptionViewModel">
+                <Ellipse Width="7" Height="7" Margin="0,0,2,0" Fill="{Binding Tint}">
+                  <Ellipse.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="HasTint" />
+                      <Binding Path="IsSelected" />
+                    </MultiBinding>
+                  </Ellipse.IsVisible>
+                </Ellipse>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="Scope" VerticalAlignment="Center" />
+          <Path Data="{StaticResource IconChevronDown}"
+                Width="10"
+                Height="10"
+                Stretch="Uniform"
+                VerticalAlignment="Center"
+                Stroke="{DynamicResource ColorTextTertiary}"
+                StrokeThickness="1.5" />
+        </StackPanel>
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <ItemsControl x:Name="FiltersMenuList" ItemsSource="{Binding Selection.Filters}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Classes="menu-list" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="dash:ToggleOptionViewModel">
+                  <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Ellipse Width="7"
+                               Height="7"
+                               Fill="{Binding Tint}"
+                               IsVisible="{Binding HasTint}"
+                               VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Label}" />
+                    </StackPanel>
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+
       <!-- The guide graph's legend, in the filter pills' slot while the guide trace is drawn:
            five entries in the draw list's order, each a swatch and a label, each a toggle. A
            hidden entry is struck through and its layer is not drawn at all; the entries are
@@ -141,12 +304,17 @@
       <WrapPanel x:Name="GuideLegend"
                  Orientation="Horizontal"
                  Margin="0,0,10,0"
-                 IsVisible="{Binding ShowsGuiding}"
                  VerticalAlignment="Center">
+        <WrapPanel.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="ShowsGuiding" />
+            <Binding Path="!$parent[controls:MetricChartView].LegendInMenu" />
+          </MultiBinding>
+        </WrapPanel.IsVisible>
         <ToggleButton x:Name="GuideLegendRa"
                       Margin="0,0,4,0"
-                      Padding="8,3"
                       Classes="metric"
+                      Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}"
                       IsChecked="{Binding Guiding.Graph.Legend[0].IsShown, Mode=TwoWay, FallbackValue=True}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricGuiding}" />
@@ -158,8 +326,8 @@
         </ToggleButton>
         <ToggleButton x:Name="GuideLegendDec"
                       Margin="0,0,4,0"
-                      Padding="8,3"
                       Classes="metric"
+                      Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}"
                       IsChecked="{Binding Guiding.Graph.Legend[1].IsShown, Mode=TwoWay, FallbackValue=True}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricFwhm}" />
@@ -171,8 +339,8 @@
         </ToggleButton>
         <ToggleButton x:Name="GuideLegendStarLost"
                       Margin="0,0,4,0"
-                      Padding="8,3"
                       Classes="metric"
+                      Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}"
                       IsChecked="{Binding Guiding.Graph.Legend[2].IsShown, Mode=TwoWay, FallbackValue=True}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricWorst}" />
@@ -184,8 +352,8 @@
         </ToggleButton>
         <ToggleButton x:Name="GuideLegendDither"
                       Margin="0,0,4,0"
-                      Padding="8,3"
                       Classes="metric"
+                      Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}"
                       IsChecked="{Binding Guiding.Graph.Legend[3].IsShown, Mode=TwoWay, FallbackValue=True}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricEccentricity}" />
@@ -197,8 +365,8 @@
         </ToggleButton>
         <ToggleButton x:Name="GuideLegendSettling"
                       Margin="0,0,4,0"
-                      Padding="8,3"
                       Classes="metric"
+                      Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}"
                       IsChecked="{Binding Guiding.Graph.Legend[4].IsShown, Mode=TwoWay, FallbackValue=True}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <!-- The settle band's own ink is a background, so on a swatch sitting on a
@@ -216,6 +384,74 @@
           </StackPanel>
         </ToggleButton>
       </WrapPanel>
+
+      <!-- The guide legend as one menu, the strip the compact form folds while the guide trace
+           is drawn: the five layers with a check mark each, on the legend entries' own state. -->
+      <Button x:Name="LegendMenu"
+              Classes="sm"
+              MinHeight="22"
+              Padding="6,0"
+              Margin="0,0,10,0"
+              VerticalAlignment="Center"
+              ToolTip.Tip="Choose the layers the guide graph draws">
+        <Button.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="ShowsGuiding" />
+            <Binding Path="$parent[controls:MetricChartView].LegendInMenu" />
+          </MultiBinding>
+        </Button.IsVisible>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock Text="Layers" VerticalAlignment="Center" />
+          <Path Data="{StaticResource IconChevronDown}"
+                Width="10"
+                Height="10"
+                Stretch="Uniform"
+                VerticalAlignment="Center"
+                Stroke="{DynamicResource ColorTextTertiary}"
+                StrokeThickness="1.5" />
+        </StackPanel>
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <StackPanel x:Name="LegendMenuList" Classes="menu-list">
+              <CheckBox IsChecked="{Binding Guiding.Graph.Legend[0].IsShown, Mode=TwoWay, FallbackValue=True}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricGuiding}" />
+                  <TextBlock Text="RA" />
+                </StackPanel>
+              </CheckBox>
+              <CheckBox IsChecked="{Binding Guiding.Graph.Legend[1].IsShown, Mode=TwoWay, FallbackValue=True}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricFwhm}" />
+                  <TextBlock Text="Dec" />
+                </StackPanel>
+              </CheckBox>
+              <CheckBox IsChecked="{Binding Guiding.Graph.Legend[2].IsShown, Mode=TwoWay, FallbackValue=True}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricWorst}" />
+                  <TextBlock Text="Star lost" />
+                </StackPanel>
+              </CheckBox>
+              <CheckBox IsChecked="{Binding Guiding.Graph.Legend[3].IsShown, Mode=TwoWay, FallbackValue=True}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Rectangle Width="10" Height="2" VerticalAlignment="Center" Fill="{DynamicResource ColorMetricEccentricity}" />
+                  <TextBlock Text="Dither" />
+                </StackPanel>
+              </CheckBox>
+              <CheckBox IsChecked="{Binding Guiding.Graph.Legend[4].IsShown, Mode=TwoWay, FallbackValue=True}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Rectangle Width="10"
+                             Height="2"
+                             VerticalAlignment="Center"
+                             Fill="{DynamicResource ColorBgHover}"
+                             Stroke="{DynamicResource ColorBorderDefault}"
+                             StrokeThickness="1" />
+                  <TextBlock Text="Settling" />
+                </StackPanel>
+              </CheckBox>
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
 
       <Border Width="1"
               VerticalAlignment="Stretch"
@@ -246,8 +482,8 @@
           <DataTemplate x:DataType="detail:RigPill">
             <ToggleButton IsChecked="{Binding Toggle.IsSelected, Mode=TwoWay}"
                           Margin="0,0,4,0"
-                          Padding="8,3"
-                          Classes="metric">
+                          Classes="metric"
+                          Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Line StartPoint="0,0"
                       EndPoint="18,0"
@@ -272,8 +508,8 @@
               Background="{DynamicResource ColorBorderDefault}" />
       <ToggleButton x:Name="GuidingPill"
                     Margin="0,0,10,0"
-                    Padding="8,3"
                     Classes="metric"
+                    Classes.compact="{Binding $parent[controls:MetricChartView].IsCompact}"
                     VerticalAlignment="Center"
                     IsVisible="{Binding HasGuidingPill}"
                     IsEnabled="{Binding IsGuidingAvailable}"
@@ -290,10 +526,24 @@
                       VerticalAlignment="Center" />
     </WrapPanel>
 
+    <!-- What the host docks at the header line's right end, clear of the pills: the night lane
+         puts its whole-night map and its collapse chevron here. -->
+    <ContentControl Grid.Column="1"
+                    x:Name="HeaderEndHost"
+                    Content="{Binding $parent[controls:MetricChartView].HeaderEnd}"
+                    VerticalAlignment="Center" />
+    </Grid>
+
+    <!-- Everything under the header line. A host that collapses the chart to its header hides
+         this, and the header's controls keep working on the hidden plot's state. -->
+    <Grid x:Name="Body"
+          Grid.Row="1"
+          RowDefinitions="Auto,Auto,*"
+          IsVisible="{Binding $parent[controls:MetricChartView].IsBodyOpen}">
     <!-- Decision Q21: default_chart_sessions is how many of the newest sessions the cross-session
          chart opens with, and this is the affordance that widens it. Unpersisted, and absent
          entirely on the per-session chart, which has no session scope. -->
-    <StackPanel Grid.Row="1"
+    <StackPanel Grid.Row="0"
                 x:Name="SessionScope"
                 Orientation="Horizontal"
                 Spacing="8"
@@ -307,7 +557,7 @@
     <!-- Spec 12.4's seven figures on one line, the whole night's, only while the guide trace is
          drawn; under them, the state the section reports when there is nothing to plot. A figure
          with no value draws nothing, its label included. -->
-    <StackPanel Grid.Row="1"
+    <StackPanel Grid.Row="0"
                 x:Name="GuidingStats"
                 Spacing="4"
                 IsVisible="{Binding ShowsGuiding}">
@@ -387,7 +637,7 @@
       </ContentControl>
     </StackPanel>
 
-    <TextBlock Grid.Row="2"
+    <TextBlock Grid.Row="1"
                x:Name="EmptyState"
                Text="No data for the selected metrics."
                IsVisible="{Binding ShowsEmpty}"
@@ -405,7 +655,7 @@
          names every plotted series in its own colour, and the legend box under the chart repeated
          that list a second time. Setting it explicitly rather than relying on the default keeps
          the decision visible in the file that made it. -->
-    <Border Grid.Row="3"
+    <Border Grid.Row="2"
             x:Name="PlotHost"
             Margin="0,6,0,0"
             IsVisible="{Binding ShowsOverlaid}">
@@ -424,7 +674,7 @@
          under the timeline, so it labels no clock of its own, and its own gestures (Ctrl-wheel
          zooms time, Ctrl-Shift-wheel zooms arcseconds, a drag pans, a double click resets, a
          plain wheel scrolls the pane). The eight inks are the tokens the section bound. -->
-    <controls:GuideGraph Grid.Row="3"
+    <controls:GuideGraph Grid.Row="2"
                          x:Name="GuidePlot"
                          Margin="0,6,0,0"
                          IsVisible="{Binding ShowsGuiding}"
@@ -444,7 +694,7 @@
     <!-- The laned form: one chart per toggled metric, each on its own y axis and with the same
          left and right plot edges. The lanes share the viewport and scroll only past 96 px each,
          so the pill rows above stay in place. -->
-    <ScrollViewer Grid.Row="3"
+    <ScrollViewer Grid.Row="2"
                   x:Name="LanesScroll"
                   controls:WheelPassthrough.IsEnabled="True"
                   Margin="0,6,0,0"
@@ -483,6 +733,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </ScrollViewer>
+    </Grid>
   </Grid>
   </Border>
 </UserControl>
