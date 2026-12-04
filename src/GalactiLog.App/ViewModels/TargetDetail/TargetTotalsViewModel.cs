@@ -186,9 +186,9 @@ public sealed class TargetTotalsViewModel
     public string IntegrationFiguresText
         => string.Join("  ", IntegrationBars.Select(bar => $"{bar.FilterName} {bar.HoursText}"));
 
-    // ---- The header's stat tiles ---------------------------------------------------------------
-    // The header draws these four figures as a row of tiles rather than the log line's sentence
-    // (ui-polish Task 6): the same words the log line is built from, one tile each.
+    // ---- The header's facts line ---------------------------------------------------------------
+    // The header draws these four figures as inline facts, each beside its word, rather than the
+    // log line's sentence: the same words the log line is built from, one fact each.
 
     /// <summary>"12.4 h", the Integration tile's figure.</summary>
     public string IntegrationTileText { get; }
@@ -202,6 +202,14 @@ public sealed class TargetTotalsViewModel
     /// <summary>"2023-02-09 to 2026-10-05", one date for a single night, the missing dash with no
     /// dated session.</summary>
     public string DateSpanTileText { get; }
+
+    /// <summary>The word beside the night count on the header's facts line, agreeing with it:
+    /// "1 night", "2 nights".</summary>
+    public string NightsFactLabel => Totals.SessionCount == 1 ? "night" : "nights";
+
+    /// <summary>The words beside the frame count on the header's facts line, agreeing with it:
+    /// "1 light frame", "69 light frames".</summary>
+    public string FramesFactLabel => Totals.FrameCount == 1 ? "light frame" : "light frames";
 
     // ---- P12: the comp's log line ------------------------------------------------------------
 

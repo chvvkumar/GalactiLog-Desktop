@@ -69,8 +69,13 @@ public class TargetDetailViewTests
         Assert.Contains("12.4 h", texts);
         Assert.Contains("148", texts);
         Assert.DoesNotContain("All 2 nights", texts);
-        Assert.Contains(texts, text => text.Contains("23 frames without a plate scale"));
-        Assert.Contains(texts, text => text.Contains("measured by header"));
+        // The disclosure sentence is on the facts line's disclosure button: its tooltip here, and
+        // the same words in the flyout it opens.
+        var disclosureButton = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "DisclosureButton");
+        Assert.True(disclosureButton.IsEffectivelyVisible);
+        var disclosure = Assert.IsType<string>(ToolTip.GetTip(disclosureButton));
+        Assert.Contains("23 frames without a plate scale", disclosure);
+        Assert.Contains("measured by header", disclosure);
 
         // The notes box is a real two-way editor over the autosave field, now inside the drawer.
         var notes = view.Named<TextBox>("NotesTextBox");
