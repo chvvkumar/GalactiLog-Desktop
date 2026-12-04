@@ -14,8 +14,10 @@ using GalactiLog.App.Tests.ViewModels;
 using GalactiLog.App.ViewModels.TargetDetail;
 using GalactiLog.App.Views.TargetDetail.Parts;
 using GalactiLog.Core.Settings;
+using GalactiLog.Data.Queries;
 using Xunit;
 using static GalactiLog.App.Tests.TestSupport.TargetPartHost;
+using Cards = GalactiLog.App.Tests.TestSupport.SessionCardViewModelTestFactory;
 using Factory = GalactiLog.App.Tests.TestSupport.TargetDetailViewModelTestFactory;
 
 namespace GalactiLog.App.Tests.Views.TargetDetail.Parts;
@@ -67,17 +69,18 @@ public class NightsLedgerPartTests
     }
 
     [AvaloniaFact]
-    public void TheList_HasTheCheckTheDateAndTheCustomColumnsOnly()
+    public void TheList_HasTheCheckTheDateTheTallyTheFrameCountAndTheCustomColumnsOnly()
     {
-        // Spec.md, Nights list: the metric and filter columns, the totals row and the outlier marks
-        // are gone. Red against any of them left in the markup.
+        // The row is the box, the date, the night's tally bar, its frame count and the custom
+        // columns; the metric and filter columns, the totals row and the outlier marks stay gone,
+        // and the two new columns take no heading. Red against any of them left in the markup.
         using var harness = Factory.Create().Settle();
         var view = AtItsOwnWidth(harness.ViewModel);
         Show(view);
 
         var header = view.Named<TableRow>("LedgerHeaderRow");
         Assert.Equal(["check", "date", "custom"], header.Children.Select(TableRow.GetCol));
-        Assert.Equal(["check", "date", "custom"], LedgerRowAt(view, 0).Children.Select(TableRow.GetCol));
+        Assert.Equal(["check", "date", "grade", "frames", "custom"], LedgerRowAt(view, 0).Children.Select(TableRow.GetCol));
 
         var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text ?? "").ToList();
         foreach (var gone in new[] { "Hours", "Frames", "HFR px", "Ecc", "FWHM \"", "RMS \"", "Stars", "Filters" })
@@ -87,6 +90,162 @@ public class NightsLedgerPartTests
 
         Assert.DoesNotContain(texts, text => text.Length > 4 && text.StartsWith("All ", StringComparison.Ordinal) && char.IsDigit(text[4]));
         Assert.Null(view.NamedOrNull<Control>("TotalsRow"));
+    }
+
+    [AvaloniaFact]
+    public void EachNightRow_ShowsItsDateInTheMonoFaceAndItsFrameCount()
+    {
+        using var harness = Factory.Create().Settle();
+        var view = AtItsOwnWidth(harness.ViewModel);
+        Show(view);
+
+        for (var index = 0; index < harness.ViewModel.Sessions.Count; index++)
+        {
+            var night = harness.ViewModel.Sessions[index];
+            var row = LedgerRowAt(view, index);
+            var date = row.Children.OfType<TextBlock>().Single(cell => TableRow.GetCol(cell) == "date");
+            var frames = row.Children.OfType<TextBlock>().Single(cell => TableRow.GetCol(cell) == "frames");
+
+            Assert.Equal(night.SessionDateText, date.Text);
+            Assert.Contains("mono", date.Classes);
+            Assert.Equal(night.FrameCountText, frames.Text);
+            Assert.True(frames.IsEffectivelyVisible);
+            Assert.Contains("tc-num", frames.Classes);
+            Assert.NotNull(ToolTip.GetTip(frames));
+        }
+    }
+
+    // Twelve frames scored across the bands: z of -2 and 0 are good, 1 is watch and 2 is reject.
+    private static IReadOnlyList<FrameRow> GradedFrames(DateOnly date)
+    {
+        var none = new MetricGrade(null, null);
+        return [.. NightPartsTestKit.Frames(12, date).Select((frame, index) =>
+        {
+            var z = new[] { -2d, 0d, 1d, 2d }[index % 4];
+            return frame with
+            {
+                Eccentricity = 0.55d,
+                DetectedStars = 900,
+                Grading = new FrameGrading(
+                    new MetricGrade(z, 2.10d), none, new MetricGrade(z, 0.40d), none, none, none, new MetricGrade(z, 1100d), none, none),
+            };
+        })];
+    }
+
+    [AvaloniaFact]
+    public void TheTallyBar_ShowsTheOpenNightsCounts_AndIsTheBareTrackForANightNeverOpened()
+    {
+        // The bar reads the night's own frame table, which exists once the night has been opened.
+        // Red against a bar that is blank for the open night, and against a row that loads a
+        // night's frames only to draw its bar.
+        var state = new TargetPageState();
+        using var harness = Factory.Create(
+            pageState: state,
+            post: action => Dispatcher.UIThread.Post(action),
+            nightDetail: date => Cards.PopulatedDetail(sessionDate: date) with { Frames = GradedFrames(date) },
+            frameTable: detail => NightPartsTestKit.Table(detail.Frames, state)).Settle();
+        var view = AtItsOwnWidth(harness.ViewModel);
+        Show(view);
+        SettleLoads(harness.ViewModel, []);
+
+        var open = harness.ViewModel.Sessions[0];
+        var table = open.FrameTable;
+        Assert.NotNull(table);
+        Assert.Equal((6, 3, 3), (table.GoodCount, table.WatchCount, table.RejectCount));
+        var bar = LedgerRowAt(view, 0).Children.OfType<GradeBar>().Single();
+        Assert.Equal((table.GoodCount, table.WatchCount, table.RejectCount), (bar.Good, bar.Watch, bar.Reject));
+        Assert.Equal(table.TallyText, ToolTip.GetTip(bar));
+        Assert.True(bar.IsEffectivelyVisible);
+        Assert.True(bar.Bounds.Width > 0 && bar.Bounds.Height > 0);
+        Assert.Equal(TokenColor(view, "ColorSuccess"), ((ISolidColorBrush)bar.GoodBrush!).Color);
+        Assert.Equal(TokenColor(view, "ColorWarning"), ((ISolidColorBrush)bar.WatchBrush!).Color);
+        Assert.Equal(TokenColor(view, "ColorError"), ((ISolidColorBrush)bar.RejectBrush!).Color);
+
+        var unopened = harness.ViewModel.Sessions[1];
+        var bare = LedgerRowAt(view, 1).Children.OfType<GradeBar>().Single();
+        Assert.Null(unopened.FrameTable);
+        Assert.Null(unopened.Detail);
+        Assert.Equal((0, 0, 0), (bare.Good, bare.Watch, bare.Reject));
+        Assert.Null(ToolTip.GetTip(bare));
+        Assert.NotNull(bare.TrackBrush);
+    }
+
+    [AvaloniaFact]
+    public void TheHeader_IsOneLine_TitleCountHelpThenSortExportAndTheChevron()
+    {
+        // Red against a second header line, a lost help glyph, or a count that is not the list's.
+        using var harness = Factory.Create().Settle();
+        var view = AtItsOwnWidth(harness.ViewModel);
+        Show(view);
+
+        var title = view.Named<StackPanel>("LedgerTitle");
+        var actions = view.Named<StackPanel>("LedgerActions");
+        Assert.Equal(
+            ["LedgerTitleText", "LedgerNightCount", null],
+            title.Children.Select(child => child.Name));
+        Assert.Equal("target.nights", Assert.IsType<HelpButton>(title.Children[2]).Topic);
+        Assert.Equal(["LedgerSortNote", "ExportButton", "CollapseChevron"], actions.Children.Select(child => child.Name));
+        Assert.Equal(
+            harness.ViewModel.Sessions.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            view.Named<TextBlock>("LedgerNightCount").Text);
+        Assert.NotNull(ToolTip.GetTip(view.Named<Control>("LedgerSortNote")));
+
+        var header = view.Named<Grid>("LedgerHeader");
+        var middle = header.Bounds.Height / 2d;
+        foreach (var item in title.Children.Concat(actions.Children))
+        {
+            Assert.True(item.IsEffectivelyVisible, $"{item.Name ?? item.GetType().Name} is not drawn");
+            var centre = item.TranslatePoint(new Point(0, item.Bounds.Height / 2d), header)!.Value.Y;
+            Assert.Equal(middle, centre, 2d);
+        }
+
+        Assert.True(header.Bounds.Height <= 32d, $"the header is {header.Bounds.Height} px tall, more than one line");
+    }
+
+    [AvaloniaFact]
+    public void Collapsed_ThePartIsTheRail_TheChevronOverOneButtonPerNight()
+    {
+        // Red against a rail wider than its figure, a list still drawn beside it, or a rail that
+        // is drawn while the list is open.
+        using var harness = Factory.Create().Settle();
+        var view = AtItsOwnWidth(harness.ViewModel);
+        Show(view);
+        var rail = view.Named<ItemsControl>("RailNights");
+        Assert.False(rail.IsEffectivelyVisible);
+        var narrow = view.NarrowWidth;
+        var open = view.OpenWidth;
+
+        view.IsCollapsed = true;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(NightsLedgerPart.RailWidth, view.CollapsedWidth);
+        Assert.Equal(NightsLedgerPart.RailWidth, view.Bounds.Width, 0.5);
+        Assert.True(rail.IsEffectivelyVisible);
+        Assert.False(view.Named<ListBox>("NightsLedger").IsEffectivelyVisible);
+        Assert.False(view.Named<StackPanel>("LedgerTitle").IsEffectivelyVisible);
+        Assert.False(view.Named<Button>("ExportButton").IsEffectivelyVisible);
+        var chevron = view.Named<Button>("CollapseChevron");
+        Assert.True(chevron.IsEffectivelyVisible);
+        Assert.Same(chevron, view.CollapseToggle);
+
+        var nights = rail.GetRealizedContainers().Select(container => container.GetVisualDescendants().OfType<Button>().Single()).ToList();
+        Assert.Equal(harness.ViewModel.Sessions.Count, nights.Count);
+        foreach (var night in nights)
+        {
+            Assert.Equal(NightsLedgerPart.RailWidth, night.Bounds.Width, 0.5);
+            var day = night.GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Equal(2, day.Text!.Length);
+            Assert.DoesNotContain(day.TextLayout.TextLines, line => line.HasCollapsed);
+            Assert.True(day.Bounds.Width <= night.Bounds.Width - 2d, $"the day is {day.Bounds.Width} px in a {night.Bounds.Width} px button");
+        }
+
+        Assert.True(
+            chevron.TranslatePoint(new Point(0, chevron.Bounds.Height), view)!.Value.Y <= nights[0].TranslatePoint(default, view)!.Value.Y + 0.5,
+            "the chevron is not over the night buttons");
+
+        // The open form's widths are kept while the rail hides it, so the divider can open again.
+        Assert.Equal(narrow, view.NarrowWidth);
+        Assert.Equal(open, view.OpenWidth);
     }
 
     [AvaloniaTheory]
@@ -136,15 +295,21 @@ public class NightsLedgerPartTests
     }
 
     [AvaloniaFact]
-    public void OpenWidth_IsTheTablesNaturalWidth_AndCollapsedWidth_IsTheDatesRightEdge()
+    public void OpenWidth_IsTheTablesNaturalWidth_AndNarrowWidth_IsTheFixedColumns()
     {
         using var harness = WithColumns(CustomColumnType.Text, CustomColumnType.Boolean, CustomColumnType.Dropdown);
         var view = AtItsOwnWidth(harness.Page);
         Show(view);
 
         var header = view.Named<TableRow>("LedgerHeaderRow");
-        Assert.Equal(header.ColumnDefinitions[0].ActualWidth + header.ColumnDefinitions[1].ActualWidth, view.CollapsedWidth, 0.5);
+        var fixedColumns = header.ColumnDefinitions.Take(4).Sum(column => column.ActualWidth);
+        Assert.Equal(Math.Max(fixedColumns, view.TitleLineWidth), view.NarrowWidth, 0.5);
         Assert.Equal(header.ColumnDefinitions.Sum(column => column.ActualWidth), view.OpenWidth, 0.5);
+        Assert.True(view.OpenWidth > view.NarrowWidth + 1d, "the custom columns add no travel");
+
+        // The fixed columns end at the frame count: the narrowest open form covers nothing of it.
+        var frames = LedgerRowAt(view, 0).Children.OfType<TextBlock>().Single(cell => TableRow.GetCol(cell) == "frames");
+        Assert.Equal(fixedColumns - TableMetrics.Gutter, frames.TranslatePoint(new Point(frames.Bounds.Width, 0), header)!.Value.X, 0.5);
 
         var date = CellAt(LedgerRowAt(view, 0), 1);
         Assert.DoesNotContain(date.TextLayout.TextLines, line => line.HasCollapsed);

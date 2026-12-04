@@ -945,6 +945,8 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
 
     private static double Open(NightsLedgerPart ledger) => ledger.OpenWidth + TableMetrics.ScrollBarSize;
 
+    private static double Narrow(NightsLedgerPart ledger) => ledger.NarrowWidth + TableMetrics.ScrollBarSize;
+
     [AvaloniaFact]
     public void Sidebar_WithNothingStored_IsFullyOpen_AndShowsEveryCustomColumn()
     {
@@ -994,11 +996,11 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public void Sidebar_ADragPastTheDate_StopsAtTheDatesRightEdge_AndStoresCollapsed()
+    public void Sidebar_ADragPastTheNarrowestOpenForm_IsTheRail_AndStoresCollapsed()
     {
-        // Spec.md, Nights list: the stop is the date column's right edge, and that stop is the
-        // collapsed state. Red if a drag passes it, the open width is lost, or the collapsed chrome
-        // drops the chevron, Export or the sort note.
+        // The stop is the rail, and the rail is the collapsed state: the chevron over one button
+        // per night. Red if a drag passes the stop, the open width is lost, the rail draws past
+        // the column, or any of the open list's chrome is still drawn in it.
         var seed = StoredModes("{\"sidebar_width\":300}");
         using var mounted = MountWithColumns(1900, 900, seed, inShell: false, CustomColumnType.Text, CustomColumnType.Text);
         var ledger = mounted.View.Named<NightsLedgerPart>("NightsLedgerPart");
@@ -1008,21 +1010,30 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         DragSidebar(mounted, -1000);
 
         Assert.Equal(Stop(ledger), column.Bounds.Width, 1d);
-        var header = ledger.Named<TableRow>("LedgerHeaderRow");
-        var dateEdge = header.TranslatePoint(
-            new Point(header.ColumnDefinitions[0].ActualWidth + header.ColumnDefinitions[1].ActualWidth, 0), column)!.Value.X;
-        Assert.Equal(column.Viewport.Width, dateEdge, 1d);
+        Assert.Equal(NightsLedgerPart.RailWidth + TableMetrics.ScrollBarSize, column.Bounds.Width, 1d);
         Assert.True(IsCollapsed(ledger));
         var stored = StoredLayout(mounted, seed);
         Assert.True(stored.SidebarCollapsed);
         Assert.Equal(300d, stored.SidebarWidth);
 
-        Assert.Equal(Orientation.Vertical, ledger.Named<StackPanel>("LedgerActions").Orientation);
-        Assert.True(ledger.Named<Button>("ExportButton").IsEffectivelyVisible);
-        Assert.True(ledger.Named<TextBlock>("LedgerSortNote").IsEffectivelyVisible);
-        Assert.True(ledger.Named<Button>("CollapseChevron").IsEffectivelyVisible);
+        var chevron = ledger.Named<Button>("CollapseChevron");
+        var rail = ledger.Named<ItemsControl>("RailNights");
+        var nights = rail.GetRealizedContainers().Select(container => container.GetVisualDescendants().OfType<Button>().Single()).ToList();
+        Assert.Equal(mounted.Page.Sessions.Count, nights.Count);
+        foreach (var drawn in nights.Prepend(chevron))
+        {
+            Assert.True(drawn.IsEffectivelyVisible);
+            var left = drawn.TranslatePoint(default, column)!.Value.X;
+            Assert.True(left >= -0.5 && left + drawn.Bounds.Width <= column.Viewport.Width + 0.5,
+                $"a rail item spans {left} to {left + drawn.Bounds.Width} in a {column.Viewport.Width} viewport");
+        }
+
+        Assert.True(chevron.TranslatePoint(default, column)!.Value.Y + chevron.Bounds.Height
+            <= nights[0].TranslatePoint(default, column)!.Value.Y + 0.5, "the chevron is not over the night buttons");
+        Assert.False(ledger.Named<Button>("ExportButton").IsEffectivelyVisible);
+        Assert.False(ledger.Named<Control>("LedgerSortNote").IsEffectivelyVisible);
         Assert.False(ledger.Named<TextBlock>("LedgerTitleText").IsEffectivelyVisible);
-        Assert.Equal("All", ledger.Named<TextBlock>("LedgerNightHead").Text);
+        Assert.False(ledger.Named<ListBox>("NightsLedger").IsEffectivelyVisible);
 
         DragSidebar(mounted, -100);
         Assert.True(IsCollapsed(ledger));
@@ -1030,28 +1041,71 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public void Sidebar_NarrowerThanTheTitleLine_StacksTheChrome()
+    public void Sidebar_ADragJustUnderTheNarrowestOpenForm_StopsThere_WithTheTitleLineWhole()
     {
-        // Ruling R8: the chrome reflows to the column, so between the stop and the title line's
-        // width it stacks. Red against a title line drawn under the chevron and Export.
+        // Ruling R8: the open list is never narrower than its title line or its fixed columns, so
+        // the line is one line at every open width. Red against a title drawn under the actions,
+        // a frame count covered by the pane, or a stored width that is not the width drawn.
         using var mounted = MountWithTwoColumns();
         var ledger = mounted.View.Named<NightsLedgerPart>("NightsLedgerPart");
-        var column = mounted.View.Named<Control>("LeftColumn");
+        var column = mounted.View.Named<ScrollViewer>("LeftColumn");
+        Assert.True(Open(ledger) > Narrow(ledger) + 1d, "the custom columns add no travel, so this case cannot fail");
 
-        DragSidebar(mounted, Stop(ledger) + 40d - column.Bounds.Width);
+        DragSidebar(mounted, Narrow(ledger) - 30d - column.Bounds.Width);
 
-        Assert.Equal(Stop(ledger) + 40d, column.Bounds.Width, 1.5);
+        Assert.Equal(Narrow(ledger), column.Bounds.Width, 1.5);
         Assert.False(IsCollapsed(ledger));
-        Assert.Contains(":stacked", ledger.Classes);
+        Assert.Equal(Narrow(ledger), StoredLayout(mounted).SidebarWidth!.Value, 1.5);
         var title = ledger.Named<StackPanel>("LedgerTitle");
         var actions = ledger.Named<StackPanel>("LedgerActions");
-        Assert.True(title.Bounds.Top >= actions.Bounds.Bottom - 0.5,
-            $"the title spans {title.Bounds} and the actions {actions.Bounds}");
-        Assert.Equal("Night", ledger.Named<TextBlock>("LedgerNightHead").Text);
+        Assert.True(title.IsEffectivelyVisible && actions.IsEffectivelyVisible);
+        Assert.True(title.Bounds.Right <= actions.Bounds.Left + 0.5,
+            $"the title ends at {title.Bounds.Right} and the actions start at {actions.Bounds.Left}");
+        Assert.Equal(title.Bounds.Center.Y, actions.Bounds.Center.Y, 1.5);
+        var actionsRight = actions.TranslatePoint(new Point(actions.Bounds.Width, 0), column)!.Value.X;
+        Assert.True(actionsRight <= column.Viewport.Width + 0.5, $"the actions end at {actionsRight} in a {column.Viewport.Width} viewport");
 
-        DragSidebar(mounted, 1000);
-        Assert.DoesNotContain(":stacked", ledger.Classes);
+        var frames = TargetPartHost.LedgerRowAt(ledger, 0).Children.OfType<TextBlock>().Single(cell => TableRow.GetCol(cell) == "frames");
+        var framesRight = frames.TranslatePoint(new Point(frames.Bounds.Width, 0), column)!.Value.X;
+        Assert.True(framesRight <= column.Viewport.Width + 0.5, $"the frame count ends at {framesRight} in a {column.Viewport.Width} viewport");
+        var custom = ledger.Named<ItemsControl>("LedgerCustomHead").GetRealizedContainers().Last();
+        Assert.True(
+            custom.TranslatePoint(new Point(custom.Bounds.Width, 0), column)!.Value.X > column.Viewport.Width,
+            "the last custom column is not covered, so the list is not at its narrowest open form");
     }
+
+    [AvaloniaFact]
+    public void Sidebar_ARailButton_OpensItsNight_AndIsTheOneInTheAccent()
+    {
+        // The rail is a navigator: one button per night reading the day of the month, the whole
+        // date in its tip, the open night selected. Red if a press does not move the open night,
+        // two buttons are lit, or the press opens the list.
+        using var mounted = Mount(1900, 900, stored: StoredModes("{\"sidebar_collapsed\":true}"));
+        var ledger = mounted.View.Named<NightsLedgerPart>("NightsLedgerPart");
+        var page = mounted.Page;
+        Assert.True(page.Sessions.Count > 1, "one night cannot show a move");
+        var nights = ledger.Named<ItemsControl>("RailNights").GetRealizedContainers()
+            .Select(container => container.GetVisualDescendants().OfType<Button>().Single()).ToList();
+
+        for (var index = 0; index < nights.Count; index++)
+        {
+            Assert.Equal(page.Sessions[index].SessionDate.ToString("dd", System.Globalization.CultureInfo.InvariantCulture), ContentText(nights[index]));
+            Assert.Equal(page.Sessions[index].SessionDateText, ToolTip.GetTip(nights[index]));
+        }
+
+        Assert.Equal([true, .. Enumerable.Repeat(false, nights.Count - 1)], nights.Select(night => night.Classes.Contains("selected")));
+
+        TargetPartHost.Click(mounted.Window, nights[1]);
+        mounted.Settle();
+
+        Assert.Same(page.Sessions[1], page.SelectedSession);
+        Assert.Equal([false, true, .. Enumerable.Repeat(false, nights.Count - 2)], nights.Select(night => night.Classes.Contains("selected")));
+        Assert.True(IsCollapsed(ledger));
+        Assert.Empty(mounted.DisplayWrites);
+    }
+
+    private static string? ContentText(Button button)
+        => button.GetVisualDescendants().OfType<TextBlock>().Single().Text;
 
     [AvaloniaFact]
     public void Sidebar_TheGlyphJumpsToTheStop_AndRestoresTheLastWidth()
@@ -1124,12 +1178,15 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
     public void Sidebar_StoredWidthsAreClamped(double width)
     {
         // Ruling R10: a width stored by the old forms clamps without a migration and writes nothing.
+        // An open width clamps to the open travel and never to the rail, or the chevron would have
+        // nothing to collapse.
         using var mounted = MountWithColumns(
             1900, 900, StoredModes("{\"sidebar_width\":" + width + "}"), inShell: false, CustomColumnType.Text, CustomColumnType.Text);
         var ledger = mounted.View.Named<NightsLedgerPart>("NightsLedgerPart");
         var column = mounted.View.Named<Control>("LeftColumn");
 
-        Assert.Equal(Math.Clamp(width, Stop(ledger), Open(ledger)), column.Bounds.Width, 1d);
+        Assert.Equal(Math.Clamp(width, Narrow(ledger), Open(ledger)), column.Bounds.Width, 1d);
+        Assert.False(IsCollapsed(ledger));
         Assert.Empty(mounted.DisplayWrites);
     }
 
@@ -1158,6 +1215,36 @@ public sealed class ModesLayoutViewTests(ITestOutputHelper output)
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(start, column.Bounds.Width, 1.5);
         Assert.False(IsCollapsed(ledger));
+    }
+
+    [AvaloniaFact]
+    public void Sidebar_KeysTakeTheNarrowestOpenFormToTheRailAndBack_InOneStepEach()
+    {
+        // No width between the rail and the narrowest open form is drawn, so a key crosses them in
+        // one press. Red against a handle that steps 24 into the gap and is put straight back.
+        using var mounted = MountWithTwoColumns();
+        var ledger = mounted.View.Named<NightsLedgerPart>("NightsLedgerPart");
+        var column = mounted.View.Named<Control>("LeftColumn");
+        var handle = mounted.View.Named<Control>("SidebarHandle");
+        DragSidebar(mounted, Narrow(ledger) - 30d - column.Bounds.Width);
+        Assert.Equal(Narrow(ledger), column.Bounds.Width, 1.5);
+
+        handle.Focus();
+        mounted.Window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        mounted.Window.KeyReleaseQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        mounted.Settle();
+        Assert.True(IsCollapsed(ledger));
+        Assert.Equal(Stop(ledger), column.Bounds.Width, 1d);
+        Assert.True(StoredLayout(mounted).SidebarCollapsed);
+
+        mounted.Window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        mounted.Window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        mounted.Settle();
+        Assert.False(IsCollapsed(ledger));
+        Assert.Equal(Narrow(ledger), column.Bounds.Width, 1.5);
+        Assert.False(StoredLayout(mounted).SidebarCollapsed);
     }
 
     [AvaloniaFact]
