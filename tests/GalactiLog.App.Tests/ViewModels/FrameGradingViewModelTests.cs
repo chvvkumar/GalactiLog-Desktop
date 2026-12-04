@@ -257,7 +257,97 @@ public class FrameGradingViewModelTests
         Assert.DoesNotContain("rig median", row.DetectedStarsCell.Tooltip!, StringComparison.Ordinal);
     }
 
+    // ---- the outlier flag on a cell --------------------------------------------------
+
+    // Red if a cell's wash is decided by anything but the query's own flag for its metric, if a
+    // flagged cell goes unmarked because its deviation is mild or missing, or if the watch band
+    // stops softening the mark.
+    [Fact]
+    public void AFlaggedCell_IsARejectOutlier_UnlessItsDeviationIsInTheWatchBand()
+    {
+        var frame = Frame(
+            medianHfr: 3.4d,
+            eccentricity: 0.61d,
+            fwhm: 4.4d,
+            isHfrOutlier: true,
+            isEccentricityOutlier: true,
+            grading: Grading(
+                sessionHfr: Grade(2.0d, 2.1d),
+                rigHfr: Grade(3.5d, 2.0d),
+                sessionFwhm: Grade(3.5d, 3.0d)));
+
+        var row = Row(frame);
+
+        // Watch band under the session baseline: the milder mark.
+        Assert.True(row.HfrCell.IsOutlier);
+        Assert.True(row.HfrCell.IsOutlierWatch);
+        Assert.False(row.HfrCell.IsOutlierReject);
+
+        // Flagged with no usable deviation: the flag is the verdict.
+        Assert.True(row.EccentricityCell.IsOutlierReject);
+        Assert.False(row.EccentricityCell.IsOutlierWatch);
+
+        // A reject band without the flag is a band and not an outlier: no wash.
+        Assert.False(row.FwhmCell.IsOutlier);
+        Assert.False(row.FwhmCell.IsOutlierWatch);
+        Assert.False(row.FwhmCell.IsOutlierReject);
+
+        // The flag does not move with the baseline; the band it is drawn in does.
+        row.ApplyBaseline(GradingBaseline.Rig);
+        Assert.True(row.HfrCell.IsOutlierReject);
+        Assert.False(row.HfrCell.IsOutlierWatch);
+    }
+
+    [Fact]
+    public void TheThreeLaterFlags_ReachTheirOwnCells()
+    {
+        var row = Row(FrameTableViewModelTests.Frame(
+            fwhm: 4.4d, detectedStars: 288, guidingRmsArcsec: 1.12d,
+            isFwhmOutlier: true, isStarsOutlier: true, isGuidingRmsOutlier: true));
+
+        Assert.True(row.FwhmCell.IsOutlierReject);
+        Assert.True(row.DetectedStarsCell.IsOutlierReject);
+        Assert.True(row.GuidingRmsCell.IsOutlierReject);
+        Assert.False(row.HfrCell.IsOutlier);
+        Assert.False(row.EccentricityCell.IsOutlier);
+        Assert.False(row.AduMedianCell.IsOutlier);
+    }
+
     // ---- the row score ---------------------------------------------------------------
+
+    // Red if the Score cell prints a figure off its own 0 to 100 scale, a negative zero, or a
+    // figure for a row with no grade; or if the three band flags stop being exclusive.
+    [Theory]
+    [InlineData(-3.2d, "100", true, false, false)]
+    [InlineData(0d, "50", true, false, false)]
+    [InlineData(1.0d, "33", false, true, false)]
+    [InlineData(3.2d, "0", false, false, true)]
+    public void TheScoreCell_ReadsOnTheBarsScale_InOneBand(double z, string text, bool good, bool watch, bool reject)
+    {
+        var row = Row(Frame(grading: Grading(
+            sessionHfr: Grade(z, 2.0d),
+            sessionEccentricity: Grade(z, 0.4d),
+            detectedStars: Grade(z, 1400d))));
+
+        Assert.True(row.HasScore);
+        Assert.Equal(text, row.ScoreText);
+        Assert.Equal(row.RowScore!.Value, row.ScoreValue);
+        Assert.Equal(good, row.IsScoreGood);
+        Assert.Equal(watch, row.IsScoreWatch);
+        Assert.Equal(reject, row.IsScoreReject);
+    }
+
+    [Fact]
+    public void AnUngradedRow_HasNoScoreToDraw()
+    {
+        var row = Row(Frame(medianHfr: 2.0d));
+
+        Assert.False(row.HasScore);
+        Assert.Equal(MetricText.Missing, row.ScoreText);
+        Assert.False(row.IsScoreGood);
+        Assert.False(row.IsScoreWatch);
+        Assert.False(row.IsScoreReject);
+    }
 
     [Fact]
     public void TheRowScore_IsTheWeightedMeanOfTheThreeAxes()

@@ -1413,7 +1413,9 @@ public static class AppHost
                 // with (P13 phase review P2-1).
                 targetPage: serviceProvider.GetRequiredService<TargetPageState>(),
                 // P25 R7: a merged night's rows carry their capture date in the Time cell.
-                datePrefixed: detail.Nights.Count > 1));
+                datePrefixed: detail.Nights.Count > 1,
+                // The dot beside each row's filter name, in the colour the chart pills draw.
+                filterTint: serviceProvider.GetRequiredService<ChartSelectionViewModel>().FilterTint));
 
         // The per-session chart factory (Phase 6 Task 8). One chart per expanded session card,
         // built from the SessionDetail the card loaded, so it holds the frames it was handed and

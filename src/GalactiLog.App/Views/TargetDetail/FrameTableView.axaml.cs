@@ -145,6 +145,12 @@ public partial class FrameTableView : UserControl
     /// <summary>Room for the sort glyph beside a header title.</summary>
     public const double HeaderSlack = 20d;
 
+    /// <summary>What the filter cell's colour dot adds to its column's fit: the dot and the
+    /// gutter ahead of it.</summary>
+    public const double FilterDotSlot = 6d + TableMetrics.Gutter;
+
+    private const string FilterColumnKey = "filter_used";
+
     /// <summary>R5's auto-fit of one column from its widest text and its header, the one formula
     /// the view applies and a test can pin: the content plus the two gutters every cell pads
     /// (spec.md item 1), which are the air between columns. Rounded up rather than handed over at
@@ -195,13 +201,22 @@ public partial class FrameTableView : UserControl
         for (var index = 0; index < table.Columns.Count; index++)
         {
             var column = table.Columns[index];
-            var cell = cells is not null && index < cells.Count ? cells[index] as TextBlock : null;
+            // A cell is its TextBlock, or a panel around one: the washed metric cells, the filter
+            // cell with its dot and the RMS cell with its mark.
+            var slot = cells is not null && index < cells.Count ? cells[index] : null;
+            var cell = slot as TextBlock ?? (slot as Panel)?.Children.OfType<TextBlock>().FirstOrDefault();
             var typeface = cell is null ? inherited : new Typeface(cell.FontFamily, cell.FontStyle, cell.FontWeight);
 
             var widest = 0d;
             foreach (var text in Candidates(table.CellTextsToMeasure(column.Key)))
             {
                 widest = Math.Max(widest, Measure(text, typeface, size));
+            }
+
+            // The filter cell draws its colour dot ahead of the name, inside the column.
+            if (column.Key == FilterColumnKey && widest > 0d)
+            {
+                widest += FilterDotSlot;
             }
 
             table.SetAutoFitWidth(
@@ -226,13 +241,13 @@ public partial class FrameTableView : UserControl
             : new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, null).Width;
 
     // The row's cells in column order: the children of the first realized row's panel that are
-    // neither the row-end button nor the Rig cell, which is not a keyed column.
+    // neither the row-end button nor the grade, Rig and Score cells, which are not keyed columns.
     private IReadOnlyList<Control>? RealizedCells()
         => FrameRows.GetVisualDescendants()
             .OfType<Border>()
             .FirstOrDefault(border => border.Classes.Contains("frame-row"))
             ?.Child is StackPanel panel
-                ? [.. panel.Children.Where(child => child is not Button && child.Name != "RigCell")]
+                ? [.. panel.Children.Where(child => child is not Button && child.Name is not ("GradeCell" or "RigCell" or "ScoreCell"))]
                 : null;
 
     // ---- R5's column dividers -------------------------------------------------------------
