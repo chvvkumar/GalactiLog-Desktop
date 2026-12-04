@@ -25,7 +25,7 @@ namespace GalactiLog.App.Tests.Views.Wbpp;
 /// Every layout case hosts the panel at its <b>real allotment inside the export window</b>
 /// (HANDOFF 5.2 item 48, TRACKING section 5), read from the shipped
 /// <c>WbppExportWindow.axaml</c> rather than from a stated figure: the window declares
-/// <c>Width="1000"</c> and <c>MinWidth="860"</c>, and the body scroller's own StackPanel carries
+/// <c>Width="900"</c> and <c>MinWidth="860"</c>, and the body scroller's own StackPanel carries
 /// <c>Margin="20"</c>, so the panel's slot is <see cref="PanelAllotment"/> at the opening width and
 /// <see cref="MinimumAllotment"/> at the narrowest the user can drag it to.
 /// </para>
@@ -37,9 +37,9 @@ namespace GalactiLog.App.Tests.Views.Wbpp;
 public class QualityPanelViewTests
 {
     /// <summary>The export page's body content width at the window's opening size:
-    /// <c>WbppExportWindow.axaml</c>'s <c>Width="1000"</c> less the body StackPanel's 20 margin on
+    /// <c>WbppExportWindow.axaml</c>'s <c>Width="900"</c> less the body StackPanel's 20 margin on
     /// each side.</summary>
-    private const double PanelAllotment = 960d;
+    private const double PanelAllotment = 860d;
 
     /// <summary>The narrowest slot the page can give this panel: the same window's
     /// <c>MinWidth="860"</c> less the same two margins.</summary>
@@ -292,7 +292,7 @@ public class QualityPanelViewTests
     /// One floor per row rather than one constant for both, because the two rows do not have the
     /// same slack and a single figure hides which of them is the binding one.</param>
     [AvaloniaTheory]
-    [InlineData(PanelAllotment, 170d)]
+    [InlineData(PanelAllotment, 104d)]
     [InlineData(MinimumAllotment, 64d)]
     public void QualityPanelView_LaysOutInsideItsAllotment_WithNoHorizontalOverflow(
         double allotment,

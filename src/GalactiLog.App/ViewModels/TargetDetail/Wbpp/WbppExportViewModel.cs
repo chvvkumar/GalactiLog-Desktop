@@ -92,13 +92,6 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
         "The script could not be written to that location. It may be read-only, in use, or on a "
         + "drive that is no longer available. Choose another location and generate again.";
 
-    /// <summary>Spec 12.13's one sentence under the footer's figures, which says why the footer
-    /// and the panel's tally describe different sets.</summary>
-    public const string FooterNote =
-        "Frames counts this target's light frames. The size counts every catalogued file in the "
-        + "ticked folders; sidecars and other files are copied too and are counted once the "
-        + "calibration scan has read them.";
-
     /// <summary>Where spec 12.13's long-path warning starts. Windows refuses a path at or past
     /// this length unless long paths are enabled.</summary>
     public const int LongPathThreshold = 260;
@@ -862,9 +855,6 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
     /// <summary>The staging folder on its own line under the figures.</summary>
     [ObservableProperty]
     private string _stagingFolderText = "";
-
-    /// <summary>Spec 12.13's own sentence under the figures.</summary>
-    public string FooterNoteText => FooterNote;
 
     /// <summary>The totals themselves, exposed so a case asserts the figures rather than parsing
     /// the strings. Null while the levels are still being computed.</summary>
