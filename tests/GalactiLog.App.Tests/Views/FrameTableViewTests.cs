@@ -14,6 +14,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using GalactiLog.App.Controls;
 using GalactiLog.App.Controls.Table;
 using GalactiLog.App.Services;
 using GalactiLog.App.Tests.TestSupport;
@@ -77,7 +78,8 @@ public class FrameTableViewTests
         GeneralSettings? general = null,
         List<DisplaySettings>? saves = null,
         Action<DisplayColumnWriter>? writerSink = null,
-        Func<Guid, FrameHeaders?>? getHeaders = null)
+        Func<Guid, FrameHeaders?>? getHeaders = null,
+        Func<string, IBrush>? filterTint = null)
     {
         var current = display ?? EveryColumn();
         var writer = new DisplayColumnWriter(() => current, value =>
@@ -105,7 +107,8 @@ public class FrameTableViewTests
             general ?? new GeneralSettings { Timezone = "UTC", Use24HTime = true },
             // Phase 6 Task 6: raw header rendering is covered by RawHeaderPanelTests; a view test
             // passes its own only to expand a panel inside a row.
-            getHeaders: getHeaders ?? (_ => null));
+            getHeaders: getHeaders ?? (_ => null),
+            filterTint: filterTint);
     }
 
     /// <summary>The frame table no longer bounds its own rows: P12 Task 6 deleted
@@ -366,7 +369,7 @@ public class FrameTableViewTests
 
         var visible = ((StackPanel)RowBorders(view)[0].Child!).Children
             .OfType<Control>()
-            .Where(child => child is not Button && child.IsEffectivelyVisible)
+            .Where(child => child is not Button && child.Name != "GradeCell" && child.IsEffectivelyVisible)
             .ToList();
 
         Assert.Equal("RigCell", visible[1].Name);
@@ -715,9 +718,13 @@ public class FrameTableViewTests
         foreach (var (key, index) in new[] { ("time", 0), ("file_name", 1), ("filter_used", 2) })
         {
             var title = HeaderTitle(HeaderCell(view, table.Columns.Single(entry => entry.Key == key)));
-            var cell = (TextBlock)RowCells(view)[index];
+            var slot = RowCells(view)[index];
             var titleLeft = title.TranslatePoint(new Point(0, 0), view)!.Value.X;
-            var textLeft = cell.TranslatePoint(new Point(cell.Padding.Left, 0), view)!.Value.X;
+
+            // The filter cell leads with its colour dot, so the dot is what starts under the title.
+            var textLeft = slot is TextBlock cell
+                ? cell.TranslatePoint(new Point(cell.Padding.Left, 0), view)!.Value.X
+                : slot.GetVisualDescendants().OfType<Ellipse>().Single().TranslatePoint(new Point(0, 0), view)!.Value.X;
             Assert.True(
                 Math.Abs(titleLeft - textLeft) < 1d,
                 $"{key}: header text starts at {titleLeft:F1}, row text at {textLeft:F1}");
@@ -1133,8 +1140,8 @@ public class FrameTableViewTests
         // reads primary, where the clean row's same cell reads secondary.
         foreach (var index in new[] { 0, 2, 27 })
         {
-            Assert.Equal(primaryColor, ((ISolidColorBrush)((TextBlock)flagged[index]).Foreground!).Color);
-            Assert.Equal(secondaryColor, ((ISolidColorBrush)((TextBlock)clean[index]).Foreground!).Color);
+            Assert.Equal(primaryColor, ((ISolidColorBrush)CellText(flagged[index]).Foreground!).Color);
+            Assert.Equal(secondaryColor, ((ISolidColorBrush)CellText(clean[index]).Foreground!).Color);
         }
 
         // The offending cell alone reads in the worse ink, on the flagged row only.
@@ -1487,7 +1494,7 @@ public class FrameTableViewTests
 
         // And the rule is the file name cell's alone.
         Assert.Equal(TextTrimming.CharacterEllipsis, ((TextBlock)cells[0]).TextTrimming);
-        Assert.Equal(TextTrimming.CharacterEllipsis, ((TextBlock)cells[2]).TextTrimming);
+        Assert.Equal(TextTrimming.CharacterEllipsis, CellText(cells[2]).TextTrimming);
     }
 
     [AvaloniaFact]
@@ -1510,7 +1517,8 @@ public class FrameTableViewTests
         var fileName = (TextBlock)cells[1];
         var drawnRight = fileName.TranslatePoint(
             new Point(fileName.Padding.Left + MeasuredWidth(fileName, name), 0), view)!.Value.X;
-        var filterLeft = cells[2].TranslatePoint(new Point(((TextBlock)cells[2]).Padding.Left, 0), view)!.Value.X;
+        var filter = CellText(cells[2]);
+        var filterLeft = filter.TranslatePoint(new Point(filter.Padding.Left, 0), view)!.Value.X;
         Assert.True(filterLeft - drawnRight >= TableMetrics.ColumnGutters, $"the name ends at {drawnRight}, the Filter text starts at {filterLeft}");
         Assert.Equal(HeaderCell(view, table.Columns.Single(column => column.Key == "file_name")).Bounds.Width, fileName.Bounds.Width);
     }
@@ -1869,18 +1877,30 @@ public class FrameTableViewTests
     // display.columns.frames key (task1-report departure 1), so a list that claims to be "the
     // row's cells, in FrameColumns.All's order" must not carry it, and every index into this list
     // stays the column index it was before that column existed.
+    //
+    // The grade dot's cell and the Score cell are excluded for the same reason: neither is a
+    // FrameColumns entry. A metric cell that can take the outlier wash sits alone in its wash
+    // panel, and the cell this list carries for it is the TextBlock inside, which fills the panel.
     private static IReadOnlyList<Control> RowCellsAt(FrameTableView view, int rowIndex)
         => [.. ((StackPanel)RowBorders(view)[rowIndex].Child!).Children
             .OfType<Control>()
-            .Where(child => child is not Button && child.Name != "RigCell")];
+            .Where(child => child is not Button && child.Name is not ("GradeCell" or "RigCell" or "ScoreCell"))
+            .Select(child => child is Panel { Children: [TextBlock text] } && child.Classes.Contains("wash") ? text : child)];
+
+    // A cell's text: the cell itself, or the TextBlock of a cell that is a panel around one (the
+    // filter cell with its dot, the RMS cell with its mark).
+    private static TextBlock CellText(Control cell)
+        => cell as TextBlock ?? cell.GetVisualDescendants().OfType<TextBlock>().First();
 
     private static IReadOnlyList<Button> OpenFlyoutButtons(Button anchor)
         => [.. FlyoutContent(anchor).GetVisualDescendants().OfType<Button>()];
 
     // The 32 header cells: ContentControls whose Content is a column. Buttons are ContentControls
-    // too, so the Content test is what separates them.
+    // too, so the Content test is what separates them. The Score column's header is left out by
+    // name, as the Rig cell is from the rows: it is not one of the 32 keyed columns.
     private static IReadOnlyList<ContentControl> HeaderCells(FrameTableView view)
-        => [.. view.GetVisualDescendants().OfType<ContentControl>().Where(cell => cell.Content is ColumnViewModel)];
+        => [.. view.GetVisualDescendants().OfType<ContentControl>()
+            .Where(cell => cell.Content is ColumnViewModel && cell.Name != "ScoreColumnHeader")];
 
     // Final review I1: the frame table's sort heads read in uppercase, as the dashboard's do. The
     // column picker keeps the mixed-case Title and the header tips keep their sentence case.
@@ -2006,9 +2026,9 @@ public class FrameTableViewTests
         // A cell that is both flagged and banded takes the flag's ink. The flag is the night's own
         // verdict about this frame and it is what the outlier filter, the findings' counts and the
         // night strip's tall ticks all agree on; the band is a different question about the same
-        // number. TextBlock.cell.worse is declared in this view's own style host, and a control
-        // level style beats an application level one whatever the selectors say, which is the
-        // mechanism that makes the flag win.
+        // number. The wash's ink rule is declared in this view's own style host after the band
+        // rules, and within one host the later block wins, which is the mechanism that makes the
+        // flag win.
         var view = new FrameTableView
         {
             DataContext = CreateTable(frames: [Banded(-2.0d, isHfrOutlier: true)]),
@@ -2017,7 +2037,7 @@ public class FrameTableViewTests
 
         var cell = HfrCell(view);
 
-        Assert.Contains("worse", cell.Classes);
+        Assert.Contains("out-reject", Assert.IsAssignableFrom<Panel>(cell.Parent).Classes);
         Assert.Contains("band-better", cell.Classes);
         Assert.Equal(
             ThemeColor("ColorMetricWorst"),
@@ -2309,5 +2329,254 @@ public class FrameTableViewTests
             headerCell.TranslatePoint(new Point(headerCell.Bounds.Width, 0), view)!.Value.X,
             rowCell.TranslatePoint(new Point(rowCell.Bounds.Width, 0), view)!.Value.X,
             1);
+    }
+
+    // ---- bad frames read in the table itself ---------------------------------------------
+
+    private static Color Ink(TextBlock cell) => Assert.IsAssignableFrom<ISolidColorBrush>(cell.Foreground).Color;
+
+    private static Grid ScoreCell(FrameTableView view, int rowIndex = 0)
+        => ((StackPanel)RowBorders(view)[rowIndex].Child!).Children.OfType<Grid>().Single(cell => cell.Name == "ScoreCell");
+
+    private static Ellipse GradeDot(FrameTableView view, int rowIndex = 0)
+        => ((StackPanel)RowBorders(view)[rowIndex].Child!).Children
+            .Single(cell => cell.Name == "GradeCell")
+            .GetVisualDescendants().OfType<Ellipse>().Single();
+
+    // Red if a flagged metric cell draws no wash, if the wash or its ink is not the reject pair,
+    // if the wash is shorter than the row or narrower than the column, if an unflagged cell of
+    // the same row takes either mark, or if one of the five metrics the outlier pills cover is
+    // left out. The flags are the row's own, the ones the pills count.
+    [AvaloniaTheory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void FrameTableView_AFlaggedMetricCell_TakesTheRejectWashAndInk_AndNoOtherCellDoes(int flagged)
+    {
+        var frame = FrameTableViewModelTests.Frame(
+            fileName: "flagged.fits",
+            medianHfr: 3.4d,
+            eccentricity: 0.61d,
+            fwhm: 4.4d,
+            detectedStars: 288,
+            guidingRmsArcsec: 1.12d,
+            isHfrOutlier: flagged == 4,
+            isEccentricityOutlier: flagged == 5,
+            isFwhmOutlier: flagged == 6,
+            isStarsOutlier: flagged == 7,
+            isGuidingRmsOutlier: flagged == 8);
+        var table = CreateTable(frames: [frame]);
+        var view = new FrameTableView { DataContext = table };
+        ShowTable(view);
+
+        var cells = RowCells(view);
+        var worst = ThemeColor("ColorMetricWorst");
+        for (var index = 4; index <= 8; index++)
+        {
+            var text = CellText(cells[index]);
+            var wash = Assert.IsAssignableFrom<Panel>(text.Parent);
+            Assert.Contains("wash", wash.Classes);
+
+            if (index != flagged)
+            {
+                Assert.Null(wash.Background);
+                Assert.NotEqual(worst, Ink(text));
+                continue;
+            }
+
+            var fill = Assert.IsAssignableFrom<ISolidColorBrush>(wash.Background);
+            Assert.Equal(ThemeColor("ColorErrorValue"), fill.Color);
+            Assert.Equal(0.2d, fill.Opacity, 3);
+            Assert.Equal(worst, Ink(text));
+            Assert.Equal(table.Columns[index].Width, wash.Bounds.Width);
+            Assert.Equal(RowBorder(view).Bounds.Height, wash.Bounds.Height);
+        }
+    }
+
+    // Red if a flagged cell whose deviation the grading puts in the watch band is drawn as a
+    // reject, or is not washed at all.
+    [AvaloniaFact]
+    public void FrameTableView_AFlaggedCellInTheWatchBand_TakesTheWatchWashAndInk()
+    {
+        var view = new FrameTableView
+        {
+            DataContext = CreateTable(frames: [Banded(2.0d, isHfrOutlier: true)]),
+        };
+        ShowTable(view);
+
+        var cell = HfrCell(view);
+        var wash = Assert.IsAssignableFrom<Panel>(cell.Parent);
+
+        var fill = Assert.IsAssignableFrom<ISolidColorBrush>(wash.Background);
+        Assert.Equal(ThemeColor("ColorWarningValue"), fill.Color);
+        Assert.Equal(0.2d, fill.Opacity, 3);
+        Assert.Equal(ThemeColor("ColorWarningValue"), Ink(cell));
+    }
+
+    // Red if the wash, the dot or the bar makes a marked row taller than a clean one, or if
+    // anything but the row's minimum height and its row-end button sets a row's height.
+    [AvaloniaFact]
+    public void FrameTableView_AMarkedRow_IsAsTallAsACleanOne()
+    {
+        var frames = new[]
+        {
+            Banded(3.2d, eccentricityZ: 3.2d, starsZ: 3.2d, isHfrOutlier: true, fileName: "marked.fits"),
+            FrameTableViewModelTests.Frame(fileName: "clean.fits", medianHfr: 2.0d),
+        };
+        var view = new FrameTableView { DataContext = CreateTable(frames: frames) };
+        ShowTable(view);
+
+        var rows = RowBorders(view);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(rows[1].Bounds.Height, rows[0].Bounds.Height);
+        var actions = ((StackPanel)rows[0].Child!).Children.OfType<Button>().Single();
+        Assert.Equal(Math.Max(TableMetrics.RowMinHeight, actions.Bounds.Height), rows[0].Bounds.Height);
+    }
+
+    // Red if the Score cell stops printing the score, if the bar is not 4 px on the hairline
+    // track with the score as its length, if the bar or the row's dot is not the band's ink, or
+    // if the neutral band stops reading as good.
+    [AvaloniaTheory]
+    [InlineData(-3.2d, "100", "ColorSuccessValue")]
+    [InlineData(0d, "50", "ColorSuccessValue")]
+    [InlineData(1.0d, "33", "ColorWarningValue")]
+    [InlineData(3.2d, "0", "ColorErrorValue")]
+    public void FrameTableView_AScoredRow_DrawsItsScore_ItsBarAndItsDot_InTheBandInk(double z, string score, string inkKey)
+    {
+        var table = CreateTable(frames: [Banded(z, eccentricityZ: z, starsZ: z)]);
+        var view = new FrameTableView { DataContext = table };
+        ShowTable(view);
+
+        var cell = ScoreCell(view);
+        var text = cell.Children.OfType<TextBlock>().Single();
+        var bar = cell.Children.OfType<ScoreBar>().Single();
+
+        Assert.Equal(score, text.Text);
+        Assert.True(bar.IsVisible);
+        Assert.Equal(table.Rows[0].RowScore!.Value, bar.Value);
+        Assert.Equal(4d, bar.Bounds.Height);
+        Assert.True(bar.Bounds.Width > 0d, "the bar has no length to draw in");
+        Assert.True(bar.Bounds.Left >= text.Bounds.Right, "the bar starts inside the figure");
+        Assert.Equal(ThemeColor(inkKey), Assert.IsAssignableFrom<ISolidColorBrush>(bar.Fill).Color);
+        Assert.Equal(ThemeColor("ColorBorderDefault"), Assert.IsAssignableFrom<ISolidColorBrush>(bar.Track).Color);
+
+        Assert.Equal(ThemeColor(inkKey), Assert.IsAssignableFrom<ISolidColorBrush>(GradeDot(view).Fill).Color);
+    }
+
+    // Red if a row with no graded axis draws a bar or a dot, which would claim a grade it has not got.
+    [AvaloniaFact]
+    public void FrameTableView_AnUngradedRow_ReadsTheDash_AndDrawsNoBarAndNoDot()
+    {
+        var table = CreateTable();
+        var view = new FrameTableView { DataContext = table };
+        ShowTable(view);
+
+        Assert.Null(table.Rows[0].RowScore);
+        var cell = ScoreCell(view);
+        Assert.Equal(MetricText.Missing, cell.Children.OfType<TextBlock>().Single().Text);
+        Assert.False(cell.Children.OfType<ScoreBar>().Single().IsVisible);
+        Assert.Null(GradeDot(view).Fill);
+    }
+
+    // Red if the Score column's header and cells part company, if the header stops sorting, if
+    // the column shows up in the picker or among the 32 keyed columns, or if its width stops
+    // following the drag, the store and the reset the keyed columns have.
+    [AvaloniaFact]
+    public void FrameTableView_TheScoreColumn_Sorts_KeepsItsWidth_AndIsNotAKeyedColumn()
+    {
+        var display = EveryColumn();
+        display.ColumnWidths[DisplaySettings.FramesTableId] = new Dictionary<string, double>
+        {
+            [FrameTableViewModel.ScoreColumnKey] = 180d,
+        };
+        var table = CreateTable(display, frames: [
+            Banded(-3.2d, eccentricityZ: -3.2d, starsZ: -3.2d, fileName: "best.fits"),
+            Banded(3.2d, eccentricityZ: 3.2d, starsZ: 3.2d, fileName: "worst.fits"),
+            FrameTableViewModelTests.Frame(fileName: "ungraded.fits"),
+        ]);
+        var view = new FrameTableView { DataContext = table };
+        ShowTable(view);
+
+        Assert.Equal(32, table.Columns.Count);
+        Assert.DoesNotContain(table.ScoreColumn, table.Columns);
+
+        var header = view.GetControl<ContentControl>("ScoreColumnHeader");
+        Assert.Same(table.ScoreColumn, header.Content);
+        Assert.Equal(180d, header.Bounds.Width);
+        Assert.Equal(180d, ScoreCell(view).Bounds.Width);
+        Assert.Equal(
+            header.TranslatePoint(new Point(0, 0), view)!.Value.X,
+            ScoreCell(view).TranslatePoint(new Point(0, 0), view)!.Value.X,
+            1);
+
+        // The header sorts, both ways, with the ungraded row last either way.
+        var button = header.GetVisualDescendants().OfType<Button>().Single();
+        button.Command!.Execute(button.CommandParameter);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(FrameTableViewModel.ScoreColumnKey, table.SortKey);
+        Assert.NotEqual("", table.ScoreColumn.SortGlyph);
+        Assert.Equal(["worst.fits", "best.fits", "ungraded.fits"], table.Rows.Select(row => row.FileName));
+
+        button.Command.Execute(button.CommandParameter);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["best.fits", "worst.fits", "ungraded.fits"], table.Rows.Select(row => row.FileName));
+
+        // The divider's three gestures reach it through the same members as a keyed column's.
+        Assert.NotNull(Divider(header));
+        table.SetColumnWidth(FrameTableViewModel.ScoreColumnKey, 220d);
+        table.StoreColumnWidth(FrameTableViewModel.ScoreColumnKey);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(220d, ScoreCell(view).Bounds.Width);
+        Assert.True(table.HasStoredWidth(FrameTableViewModel.ScoreColumnKey));
+
+        table.ResetColumnWidth(FrameTableViewModel.ScoreColumnKey);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(table.HasStoredWidth(FrameTableViewModel.ScoreColumnKey));
+        Assert.Equal(FrameTableViewModel.ScoreColumnWidth, ScoreCell(view).Bounds.Width);
+    }
+
+    // Red if the filter cell loses its colour dot, if the dot is not the filter's own configured
+    // colour, if the colour is resolved per row rather than per filter, if a frame with no filter
+    // draws a dot, or if the column's fit leaves no room for the dot.
+    [AvaloniaFact]
+    public void FrameTableView_TheFilterCell_LeadsWithTheFiltersOwnDot()
+    {
+        var ha = new SolidColorBrush(Colors.Crimson);
+        var oiii = new SolidColorBrush(Colors.Teal);
+        List<string> asked = [];
+        var table = CreateTable(
+            frames: [
+                FrameTableViewModelTests.Frame(fileName: "a.fits", filterUsed: "Ha"),
+                FrameTableViewModelTests.Frame(fileName: "b.fits", filterUsed: "OIII"),
+                FrameTableViewModelTests.Frame(fileName: "c.fits", filterUsed: "Ha"),
+                FrameTableViewModelTests.Frame(fileName: "d.fits"),
+            ],
+            filterTint: name =>
+            {
+                asked.Add(name);
+                return name == "Ha" ? ha : oiii;
+            });
+        var view = new FrameTableView { DataContext = table };
+        ShowTable(view);
+
+        Assert.Equal(["Ha", "OIII"], asked);
+
+        Ellipse Dot(int row) => RowCellsAt(view, row)[2].GetVisualDescendants().OfType<Ellipse>().Single();
+        Assert.Same(ha, Dot(0).Fill);
+        Assert.Same(oiii, Dot(1).Fill);
+        Assert.Same(ha, Dot(2).Fill);
+        Assert.True(Dot(0).IsVisible);
+        Assert.False(Dot(3).IsVisible);
+        Assert.Equal(MetricText.Missing, CellText(RowCellsAt(view, 3)[2]).Text);
+
+        // The dot sits ahead of the name, and the name still fits inside the column.
+        var name = CellText(RowCells(view)[2]);
+        Assert.True(Dot(0).Bounds.Right <= name.Bounds.Left);
+        var filter = table.Columns.Single(column => column.Key == "filter_used");
+        Assert.True(
+            filter.Width >= FrameTableView.FilterDotSlot + MeasuredWidth(name, "OIII") + TableMetrics.ColumnGutters,
+            $"the filter column is {filter.Width} wide");
     }
 }

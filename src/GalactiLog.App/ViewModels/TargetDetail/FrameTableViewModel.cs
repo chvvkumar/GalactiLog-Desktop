@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GalactiLog.App.Controls.Table;
@@ -39,6 +40,9 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
     private static readonly Dictionary<string, Func<FrameRowViewModel, IComparable?>> SortSelectors =
         new(StringComparer.Ordinal)
         {
+            // The Score column's key. Not a FrameColumns key: the score is derived, not stored.
+            [ScoreColumnKey] = row => row.RowScore,
+
             ["time"] = row => row.Row.CaptureDate,
             ["file_name"] = row => row.Row.FileName,
             ["filter_used"] = row => row.Row.FilterUsed,
@@ -256,6 +260,10 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
     /// idiom <c>SessionCardViewModel</c> already uses for this holder.</param>
     /// <param name="datePrefixed">P25 R7: true when the detail spans more than one night, so
     /// every row's Time cell carries its local capture date.</param>
+    /// <param name="filterTint">Resolves a canonical filter name to its configured colour for the
+    /// dot beside the filter name: <c>ChartSelectionViewModel.FilterTint</c> in the application,
+    /// the same resolution every other filter dot on the page uses. Null draws the shared
+    /// fallback grey. Called once per distinct filter, never per row.</param>
     public FrameTableViewModel(
         IReadOnlyList<FrameRow> frames,
         DisplaySettings display,
@@ -269,7 +277,8 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
         Action<EventHandler<DisplaySettings>>? unsubscribeDisplayChanged = null,
         Action<Action>? post = null,
         TargetPageState? targetPage = null,
-        bool datePrefixed = false)
+        bool datePrefixed = false,
+        Func<string, IBrush>? filterTint = null)
     {
         _columns = columns;
         _targetPage = targetPage ?? new TargetPageState();
@@ -352,6 +361,34 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
 
         Rigs = rigs;
 
+        // The Score column: always drawn and never in the picker, like the Rig column, because it
+        // is not a display.columns.frames key. It has a key of its own all the same, so its
+        // header sorts and its divider drags and stores a width the way a keyed column's does.
+        ScoreColumn = new ColumnViewModel(ScoreColumnKey, "Score", isVisible: true, canHide: false)
+        {
+            HeaderTitle = "SCORE",
+            Tip = "Combined quality score, 0 to 100, higher is better",
+        };
+        _autoWidths[ScoreColumnKey] = ScoreColumnWidth;
+
+        // One brush per distinct filter, shared by that filter's rows.
+        Dictionary<string, IBrush> filterDots = new(StringComparer.Ordinal);
+        IBrush? FilterDot(string? filter)
+        {
+            if (string.IsNullOrEmpty(filter))
+            {
+                return null;
+            }
+
+            if (!filterDots.TryGetValue(filter, out var brush))
+            {
+                brush = filterTint?.Invoke(filter) ?? ChartSelectionViewModel.FallbackFilterTint;
+                filterDots[filter] = brush;
+            }
+
+            return brush;
+        }
+
         // One pill per rig, all checked on open (spec 12.4 item 3). Per visit and not persisted:
         // it names which of tonight's rigs the reader is looking at, which is not a preference.
         // Empty on a single-rig night, where the toolbar draws no pills at all.
@@ -367,6 +404,8 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
             frame, Columns, zone, general.Use24HTime, _targetPage.GradingBaseline, datePrefixed)
         {
             RigIndex = rigIndices[frame.Rig],
+            FilterDot = FilterDot(frame.FilterUsed),
+            ScoreColumn = ScoreColumn,
         })];
 
         Rows = [.. _captureOrder];
@@ -394,6 +433,10 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
                 ? Math.Max(ColumnFloor, stored)
                 : ColumnFloor;
         }
+
+        ScoreColumn.Width = _storedWidths.TryGetValue(ScoreColumnKey, out var storedScore)
+            ? Math.Max(ColumnFloor, storedScore)
+            : ScoreColumnWidth;
 
         // The selection drives three read-only surfaces and two commands, and nothing else
         // watches it, so one handler keeps all five honest. Detached in Dispose.
@@ -437,6 +480,19 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
     /// <summary>All 32 columns in design-spec 12.4's order, whatever their visibility or gate.
     /// The column picker binds this; the table binds <see cref="VisibleColumns"/>.</summary>
     public IReadOnlyList<ColumnViewModel> Columns { get; }
+
+    /// <summary>The Score column's key, for its sort and its stored width. Deliberately not a
+    /// <c>FrameColumns</c> key and never written to <c>display.columns.frames</c>.</summary>
+    public const string ScoreColumnKey = "score";
+
+    /// <summary>The Score column's width until the user drags it: the figure, then a bar long
+    /// enough to compare by eye.</summary>
+    public const double ScoreColumnWidth = 120d;
+
+    /// <summary>The Score column: the row score and its bar, after the last keyed column. Always
+    /// shown and absent from <see cref="Columns"/> and from the picker; it sorts, and its width
+    /// drags, stores and resets like any other column's.</summary>
+    public ColumnViewModel ScoreColumn { get; }
 
     /// <summary>The rendered subset: in the persisted visible list and group-enabled. An empty
     /// result is legal (ruling Q15): the table renders its header row and empty rows, and the
@@ -863,7 +919,9 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
     }
 
     private ColumnViewModel? Column(string columnKey)
-        => Columns.FirstOrDefault(column => column.Key == columnKey);
+        => columnKey == ScoreColumnKey
+            ? ScoreColumn
+            : Columns.FirstOrDefault(column => column.Key == columnKey);
 
     // Spec item 3: a number is never cut, so a numeric column's least width is its widest figure;
     // its header trims behind its tip (item 5). A text column may trim and keeps the bare floor.
@@ -1334,7 +1392,7 @@ public sealed partial class FrameTableViewModel : ObservableObject, IDisposable
     // template stays a plain binding, exactly as the dashboard's header does.
     private void UpdateSortGlyphs()
     {
-        foreach (var column in Columns)
+        foreach (var column in Columns.Append(ScoreColumn))
         {
             column.SortGlyph = column.Key == SortKey
                 ? Descending ? "\u25BC" : "\u25B2"

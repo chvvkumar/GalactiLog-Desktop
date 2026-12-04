@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using GalactiLog.App.ViewModels.Dashboard;
 using GalactiLog.Core.Metrics;
@@ -81,6 +82,18 @@ public sealed partial class FrameRowViewModel : ObservableObject
     /// which is what it means there.</summary>
     public int RigIndex { get; init; }
 
+    /// <summary>The frame's filter colour, for the dot beside the filter name, or null when the
+    /// frame carries no filter. Resolved once per filter by the owning table and shared by every
+    /// row of that filter; user data rather than a theme token, like every other filter dot on
+    /// the page.</summary>
+    public IBrush? FilterDot { get; init; }
+
+    public bool HasFilterDot => FilterDot is not null;
+
+    /// <summary>The owning table's Score column, for the score cell's width. Not one of
+    /// <see cref="Columns"/>: it is not a persisted column key.</summary>
+    public ColumnViewModel? ScoreColumn { get; init; }
+
     // ---- the two outlier verdicts (P12 R3) ----------------------------------------------------
 
     /// <summary>Task 2's per-frame HFR verdict, computed by the same rule and the same threshold
@@ -91,8 +104,8 @@ public sealed partial class FrameRowViewModel : ObservableObject
 
     public bool IsEccentricityOutlier => Row.IsEccentricityOutlier;
 
-    /// <summary>The three P24 R22 flags, read by the outlier filter alone: the row's ink and
-    /// <see cref="IsOutlier"/> keep spec 12.4's two.</summary>
+    /// <summary>The three P24 R22 flags, read by the outlier filter and by their own cells' wash:
+    /// the row's ink and <see cref="IsOutlier"/> keep spec 12.4's two.</summary>
     public bool IsFwhmOutlier => Row.IsFwhmOutlier;
 
     public bool IsStarsOutlier => Row.IsStarsOutlier;
@@ -304,6 +317,26 @@ public sealed partial class FrameRowViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsScoreReject { get; private set; }
 
+    /// <summary>A scored row in neither marked band, which is the tally's "good": the better and
+    /// the neutral bands together. With <see cref="IsScoreWatch"/> and
+    /// <see cref="IsScoreReject"/>, the three classes the grade dot and the score bar select
+    /// their colour on; an ungraded row carries none.</summary>
+    [ObservableProperty]
+    public partial bool IsScoreGood { get; private set; }
+
+    /// <summary>The Score cell: the row score as a whole number, rounded the way the toolbar's
+    /// mean score is, or the missing dash for an ungraded row.</summary>
+    [ObservableProperty]
+    public partial string ScoreText { get; private set; } = MetricText.Missing;
+
+    /// <summary>The score bar's length on its 0 to 100 scale. Zero for an ungraded row, whose bar
+    /// is not drawn at all (<see cref="HasScore"/>).</summary>
+    [ObservableProperty]
+    public partial double ScoreValue { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasScore { get; private set; }
+
     /// <summary>
     /// Rebuilds the six graded cells and the row score against <paramref name="baseline"/>. Called
     /// once at construction with the table's current baseline and again on every "Compare to"
@@ -326,17 +359,19 @@ public sealed partial class FrameRowViewModel : ObservableObject
         var eccentricity = rig ? grading?.RigEccentricity : grading?.SessionEccentricity;
         var fwhm = rig ? grading?.RigFwhm : grading?.SessionFwhm;
 
-        HfrCell = new GradedCellViewModel(MedianHfrText, hfr, HfrTitle, "0.00", word);
+        // Each of the five cells an outlier pill covers carries the query's own flag for its
+        // metric, so the wash is drawn on exactly the frames the pill counts.
+        HfrCell = new GradedCellViewModel(MedianHfrText, hfr, HfrTitle, "0.00", word, IsHfrOutlier);
         EccentricityCell = new GradedCellViewModel(
-            EccentricityText, eccentricity, EccentricityTitle, "0.00", word);
-        FwhmCell = new GradedCellViewModel(FwhmText, fwhm, FwhmTitle, "0.00", word);
+            EccentricityText, eccentricity, EccentricityTitle, "0.00", word, IsEccentricityOutlier);
+        FwhmCell = new GradedCellViewModel(FwhmText, fwhm, FwhmTitle, "0.00", word, IsFwhmOutlier);
 
         // The three signal metrics always name "session": that is the baseline the number was
         // measured against, whatever the toggle says (spec 12.4's Compare to block).
         DetectedStarsCell = new GradedCellViewModel(
-            DetectedStarsText, grading?.DetectedStars, DetectedStarsTitle, "N0", "session");
+            DetectedStarsText, grading?.DetectedStars, DetectedStarsTitle, "N0", "session", IsStarsOutlier);
         GuidingRmsCell = new GradedCellViewModel(
-            GuidingRmsText, grading?.GuidingRms, GuidingRmsTitle, "0.00", "session");
+            GuidingRmsText, grading?.GuidingRms, GuidingRmsTitle, "0.00", "session", IsGuidingRmsOutlier);
         AduMedianCell = new GradedCellViewModel(
             AduMedianText, grading?.AduMedian, AduMedianTitle, "N0", "session");
 
@@ -344,6 +379,16 @@ public sealed partial class FrameRowViewModel : ObservableObject
         ScoreBand = FrameQuality.BandForScore(RowScore);
         IsScoreWatch = ScoreBand == QualityBand.Watch;
         IsScoreReject = ScoreBand == QualityBand.Reject;
+        IsScoreGood = ScoreBand is QualityBand.Better or QualityBand.Neutral;
+        HasScore = RowScore is not null;
+        ScoreValue = RowScore ?? 0d;
+
+        // The score's formula can land a hair outside its own scale (50 - 16.7 x 3 is -0.1), and
+        // a rounded negative zero would print as "-0"; the cell reads on the scale the bar draws.
+        ScoreText = RowScore is { } score
+            ? Math.Clamp((int)Math.Round(score, MidpointRounding.AwayFromZero), 0, 100)
+                .ToString(CultureInfo.InvariantCulture)
+            : MetricText.Missing;
     }
 
     // The six graded columns' own header texts, so a tooltip label and a header cell cannot

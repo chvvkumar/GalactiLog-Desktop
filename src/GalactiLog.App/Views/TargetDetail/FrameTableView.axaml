@@ -30,7 +30,8 @@
 
        Nothing here sets FontSize. Scales.axaml's FontSize* keys are ratios, not point sizes, and
        FontSizeTokenTest fails the build on binding one to FontSize. Every colour is a theme token:
-       the frame table renders no user-data colour, so there is no legitimate literal in this file.
+       the one user-data colour, the filter dot's, arrives as the row's own brush, so there is no
+       legitimate literal in this file.
 
        The header band and the rows pan together, because 32 columns will not fit: the ListBox
        scrolls both ways itself and the code-behind keeps the two horizontal offsets equal.
@@ -57,6 +58,9 @@
     <!-- The row-end actions button's width, which the header's trailing spacer repeats so the
          header and the rows share one extent and pan to the same far right. -->
     <sys:Double x:Key="FrameColActionsWidth">44</sys:Double>
+    <!-- The grade dot's slot at the start of every row, which the header repeats as a blank so
+         the two keep one extent. -->
+    <sys:Double x:Key="FrameColGradeWidth">20</sys:Double>
 
     <!-- R23: a watch or reject row is tinted in its band colour at an alpha every ink stays
          readable over in both themes (reject is the guide graph's failed-settle alpha); hover is
@@ -196,14 +200,54 @@
       <Setter Property="Foreground" Value="{DynamicResource ColorError}" />
     </Style>
 
-    <!-- The one "worse" ink, on the offending cell and never on the whole row: no fill, no icon,
-         no bold (panel-density.md section 5). Last of the ink blocks on purpose, because within
-         one style host the later block wins and an outlier's HFR cell matches all four of the
-         rules above, the band included: spec 12.4 keeps both marks and the flag is the one that
-         gets the ink, because it is the verdict the outlier filter, the findings' counts and the
-         night strip's tall ticks all agree on. -->
-    <Style Selector="TextBlock.cell.worse">
+    <!-- The outlier mark, on the offending cell and never on the whole row: a wash over the
+         cell's full slot and the matching ink on its figure. The classes sit on the cell's
+         wrapping panel, which fills the row's height where a TextBlock is only as tall as its
+         line, and they are GradedCellViewModel's two precomputed flags, so the washed cells are
+         exactly the frames the outlier pills count. Reject is the worse ink over the error
+         callout fill; a flagged cell whose deviation sits in the watch band takes the warning
+         pair. The ink rules are the last of the ink blocks on purpose, because within one style
+         host the later block wins and an outlier's cell matches the rules above as well, the band
+         included: spec 12.4 keeps both marks and the flag is the one that gets the ink, because
+         it is the verdict the outlier filter, the findings' counts and the night strip's tall
+         ticks all agree on. -->
+    <Style Selector=":is(Panel).wash.out-watch">
+      <Setter Property="Background" Value="{DynamicResource ColorWarningCalloutFill}" />
+    </Style>
+    <Style Selector=":is(Panel).wash.out-reject">
+      <Setter Property="Background" Value="{DynamicResource ColorErrorCalloutFill}" />
+    </Style>
+    <Style Selector=":is(Panel).wash.out-watch > TextBlock.cell">
+      <Setter Property="Foreground" Value="{DynamicResource ColorWarning}" />
+    </Style>
+    <Style Selector=":is(Panel).wash.out-reject > TextBlock.cell">
       <Setter Property="Foreground" Value="{DynamicResource ColorMetricWorst}" />
+    </Style>
+
+    <!-- The row's grade, twice: the dot at the row's start and the score bar's fill, both in the
+         band inks the legend names. "good" is the tally's good, the better and neutral bands
+         together; an ungraded row carries none of the three classes and draws no dot and no bar.
+         The bar's track is the hairline token. -->
+    <Style Selector="Ellipse.grade-dot.good">
+      <Setter Property="Fill" Value="{DynamicResource ColorSuccess}" />
+    </Style>
+    <Style Selector="Ellipse.grade-dot.watch">
+      <Setter Property="Fill" Value="{DynamicResource ColorWarning}" />
+    </Style>
+    <Style Selector="Ellipse.grade-dot.reject">
+      <Setter Property="Fill" Value="{DynamicResource ColorError}" />
+    </Style>
+    <Style Selector="controls|ScoreBar">
+      <Setter Property="Track" Value="{DynamicResource ColorBorderDefault}" />
+    </Style>
+    <Style Selector="controls|ScoreBar.good">
+      <Setter Property="Fill" Value="{DynamicResource ColorSuccess}" />
+    </Style>
+    <Style Selector="controls|ScoreBar.watch">
+      <Setter Property="Fill" Value="{DynamicResource ColorWarning}" />
+    </Style>
+    <Style Selector="controls|ScoreBar.reject">
+      <Setter Property="Fill" Value="{DynamicResource ColorError}" />
     </Style>
 
     <!-- Spec.md item 6's faint dash, redeclared here because the local inks above beat
@@ -379,6 +423,8 @@
            view-model builds Columns in. -->
       <StackPanel x:Name="FrameTableHeader" Orientation="Horizontal"
                   MinHeight="{x:Static t:TableMetrics.RowMinHeight}">
+        <!-- Over the rows' grade dot, which has no header of its own. -->
+        <Control x:Name="GradeColumnHeader" Width="{StaticResource FrameColGradeWidth}" />
         <ContentControl Width="{Binding Columns[0].Width}"
                         IsVisible="{Binding Columns[0].IsShown}"
                         Content="{Binding Columns[0]}"
@@ -530,6 +576,13 @@
                         IsVisible="{Binding Columns[31].IsShown}"
                         Content="{Binding Columns[31]}"
                         ContentTemplate="{StaticResource FrameHeaderCell}" />
+        <!-- The Score column, after the last keyed column. Always drawn and never in the picker,
+             like Rig, but it has a column object of its own, so it takes the sortable header and
+             its divider like the 32. -->
+        <ContentControl x:Name="ScoreColumnHeader"
+                        Width="{Binding ScoreColumn.Width}"
+                        Content="{Binding ScoreColumn}"
+                        ContentTemplate="{StaticResource FrameHeaderCell}" />
         <!-- Over the row-end actions button, which has no header of its own. -->
         <Control Width="{StaticResource FrameColActionsWidth}" Margin="8,0,0,0" />
       </StackPanel>
@@ -597,6 +650,19 @@
                   </MenuFlyout>
                 </Border.ContextFlyout>
                 <StackPanel Orientation="Horizontal">
+                  <!-- The row's grade as a dot in its band ink, ahead of every column so it stays
+                       in view however far the columns pan back. -->
+                  <Panel x:Name="GradeCell" Width="{StaticResource FrameColGradeWidth}">
+                    <Ellipse Classes="grade-dot"
+                             Classes.good="{Binding IsScoreGood}"
+                             Classes.watch="{Binding IsScoreWatch}"
+                             Classes.reject="{Binding IsScoreReject}"
+                             Width="6"
+                             Height="6"
+                             Margin="0,0,4,0"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center" />
+                  </Panel>
                   <TextBlock Classes="cell tc-text"
                              Width="{Binding Columns[0].Width}"
                              IsVisible="{Binding Columns[0].IsShown}"
@@ -624,64 +690,92 @@
                              ToolTip.Tip="{Binding FilePath}"
                              IsVisible="{Binding Columns[1].IsShown}"
                              Text="{Binding FileName}" />
-                  <TextBlock Classes="cell tc-text"
-                             Width="{Binding Columns[2].Width}"
-                             IsVisible="{Binding Columns[2].IsShown}"
-                             ToolTip.Tip="{Binding Row.FilterUsed}"
-                             Text="{Binding FilterText}" />
+                  <!-- The filter's own colour as a dot ahead of its name, the dot every other
+                       filter list on the page draws. The brush is the row's, resolved once per
+                       filter by the table. A frame with no filter draws the dash and no dot. -->
+                  <Grid Width="{Binding Columns[2].Width}"
+                        IsVisible="{Binding Columns[2].IsShown}"
+                        ColumnDefinitions="Auto,*">
+                    <Ellipse Grid.Column="0"
+                             Width="6"
+                             Height="6"
+                             Margin="8,0,0,0"
+                             VerticalAlignment="Center"
+                             Fill="{Binding FilterDot}"
+                             IsVisible="{Binding HasFilterDot}" />
+                    <TextBlock Grid.Column="1"
+                               Classes="cell tc-text"
+                               ToolTip.Tip="{Binding Row.FilterUsed}"
+                               Text="{Binding FilterText}" />
+                  </Grid>
                   <TextBlock Classes="cell tc-num"
                              Width="{Binding Columns[3].Width}"
                              IsVisible="{Binding Columns[3].IsShown}"
                              Text="{Binding ExposureText}" />
-                  <!-- The four quality-group cells take the primary ink (the q class), and the
-                       two with a finding take the worse ink on the offending cell alone.
+                  <!-- The four quality-group cells take the primary ink (the q class), and a
+                       cell with a finding takes the outlier wash and ink on that cell alone. Each
+                       sits in a panel of the column's width, which is what carries the wash.
 
                        Spec 12.4's grading bands are the second mark on the same cells: the flag
                        answers "this night's rules flagged this frame" and the band answers "how
                        far from the baseline this value sits". Both stay. Where a cell carries
-                       both, the flag's worse ink wins, because it is the verdict the outlier
+                       both, the flag's ink wins, because it is the verdict the outlier
                        filter, the findings' counts and the night strip's tall ticks all agree on.
-                       What makes it win is this view's own style host, where TextBlock.cell.worse
-                       is declared after TextBlock.cell.band-better, .band-watch and .band-reject:
+                       What makes it win is this view's own style host, where the wash's ink rules
+                       are declared after TextBlock.cell.band-better, .band-watch and .band-reject:
                        within one host the later block wins at equal specificity. It is not
                        Theme/Controls.axaml, whose order is the opposite on purpose (the band wins
                        on the preview badges, which have no control-level host of their own), so an
                        editor who reordered that file to change this cell would change the badges
                        instead and leave this cell where it was. -->
-                  <TextBlock Classes="cell tc-num q"
-                             Classes.band-better="{Binding HfrCell.IsBetter}"
-                             Classes.band-watch="{Binding HfrCell.IsWatch}"
-                             Classes.band-reject="{Binding HfrCell.IsReject}"
-                             Classes.worse="{Binding IsHfrOutlier}"
-                             Width="{Binding Columns[4].Width}"
-                             IsVisible="{Binding Columns[4].IsShown}"
-                             ToolTip.Tip="{Binding HfrCell.Tooltip}"
-                             Text="{Binding HfrCell.Text}" />
-                  <TextBlock Classes="cell tc-num q"
-                             Classes.band-better="{Binding EccentricityCell.IsBetter}"
-                             Classes.band-watch="{Binding EccentricityCell.IsWatch}"
-                             Classes.band-reject="{Binding EccentricityCell.IsReject}"
-                             Classes.worse="{Binding IsEccentricityOutlier}"
-                             Width="{Binding Columns[5].Width}"
-                             IsVisible="{Binding Columns[5].IsShown}"
-                             ToolTip.Tip="{Binding EccentricityCell.Tooltip}"
-                             Text="{Binding EccentricityCell.Text}" />
-                  <TextBlock Classes="cell tc-num q"
-                             Classes.band-better="{Binding FwhmCell.IsBetter}"
-                             Classes.band-watch="{Binding FwhmCell.IsWatch}"
-                             Classes.band-reject="{Binding FwhmCell.IsReject}"
-                             Width="{Binding Columns[6].Width}"
-                             IsVisible="{Binding Columns[6].IsShown}"
-                             ToolTip.Tip="{Binding FwhmCell.Tooltip}"
-                             Text="{Binding FwhmCell.Text}" />
-                  <TextBlock Classes="cell tc-num q"
-                             Classes.band-better="{Binding DetectedStarsCell.IsBetter}"
-                             Classes.band-watch="{Binding DetectedStarsCell.IsWatch}"
-                             Classes.band-reject="{Binding DetectedStarsCell.IsReject}"
-                             Width="{Binding Columns[7].Width}"
-                             IsVisible="{Binding Columns[7].IsShown}"
-                             ToolTip.Tip="{Binding DetectedStarsCell.Tooltip}"
-                             Text="{Binding DetectedStarsCell.Text}" />
+                  <Panel Classes="wash"
+                         Classes.out-watch="{Binding HfrCell.IsOutlierWatch}"
+                         Classes.out-reject="{Binding HfrCell.IsOutlierReject}"
+                         Width="{Binding Columns[4].Width}"
+                         IsVisible="{Binding Columns[4].IsShown}">
+                    <TextBlock Classes="cell tc-num q"
+                               Classes.band-better="{Binding HfrCell.IsBetter}"
+                               Classes.band-watch="{Binding HfrCell.IsWatch}"
+                               Classes.band-reject="{Binding HfrCell.IsReject}"
+                               ToolTip.Tip="{Binding HfrCell.Tooltip}"
+                               Text="{Binding HfrCell.Text}" />
+                  </Panel>
+                  <Panel Classes="wash"
+                         Classes.out-watch="{Binding EccentricityCell.IsOutlierWatch}"
+                         Classes.out-reject="{Binding EccentricityCell.IsOutlierReject}"
+                         Width="{Binding Columns[5].Width}"
+                         IsVisible="{Binding Columns[5].IsShown}">
+                    <TextBlock Classes="cell tc-num q"
+                               Classes.band-better="{Binding EccentricityCell.IsBetter}"
+                               Classes.band-watch="{Binding EccentricityCell.IsWatch}"
+                               Classes.band-reject="{Binding EccentricityCell.IsReject}"
+                               ToolTip.Tip="{Binding EccentricityCell.Tooltip}"
+                               Text="{Binding EccentricityCell.Text}" />
+                  </Panel>
+                  <Panel Classes="wash"
+                         Classes.out-watch="{Binding FwhmCell.IsOutlierWatch}"
+                         Classes.out-reject="{Binding FwhmCell.IsOutlierReject}"
+                         Width="{Binding Columns[6].Width}"
+                         IsVisible="{Binding Columns[6].IsShown}">
+                    <TextBlock Classes="cell tc-num q"
+                               Classes.band-better="{Binding FwhmCell.IsBetter}"
+                               Classes.band-watch="{Binding FwhmCell.IsWatch}"
+                               Classes.band-reject="{Binding FwhmCell.IsReject}"
+                               ToolTip.Tip="{Binding FwhmCell.Tooltip}"
+                               Text="{Binding FwhmCell.Text}" />
+                  </Panel>
+                  <Panel Classes="wash"
+                         Classes.out-watch="{Binding DetectedStarsCell.IsOutlierWatch}"
+                         Classes.out-reject="{Binding DetectedStarsCell.IsOutlierReject}"
+                         Width="{Binding Columns[7].Width}"
+                         IsVisible="{Binding Columns[7].IsShown}">
+                    <TextBlock Classes="cell tc-num q"
+                               Classes.band-better="{Binding DetectedStarsCell.IsBetter}"
+                               Classes.band-watch="{Binding DetectedStarsCell.IsWatch}"
+                               Classes.band-reject="{Binding DetectedStarsCell.IsReject}"
+                               ToolTip.Tip="{Binding DetectedStarsCell.Tooltip}"
+                               Text="{Binding DetectedStarsCell.Text}" />
+                  </Panel>
                   <!-- Spec 12.4 (Phase 15A): the guiding RMS cell carries a dagger only when
                        guiding_rms_source is phd2, never for csv, because the CSV sidecar is the
                        frame's own file and needs no disclosure. The dagger is decorative to a
@@ -690,7 +784,10 @@
                        carries the figure and the source sentence together (review P2-3: the name
                        must not replace the figure), and is the figure alone when the source is not
                        phd2. -->
-                  <Grid Width="{Binding Columns[8].Width}"
+                  <Grid Classes="wash"
+                        Classes.out-watch="{Binding GuidingRmsCell.IsOutlierWatch}"
+                        Classes.out-reject="{Binding GuidingRmsCell.IsOutlierReject}"
+                        Width="{Binding Columns[8].Width}"
                         IsVisible="{Binding Columns[8].IsShown}">
                     <!-- The RMS cell keeps its source mark and its provenance tooltip beside it,
                          and gains a band and a deviation tooltip of its own. The spec grades this
@@ -815,6 +912,28 @@
                              Width="{Binding Columns[31].Width}"
                              IsVisible="{Binding Columns[31].IsShown}"
                              Text="{Binding CameraGainText}" />
+
+                  <!-- The Score cell: the row score, then a micro bar whose length is the score
+                       and whose fill is the row's band ink. The figure keeps a least width so the
+                       bars of every row start on one line. An ungraded row reads the dash and
+                       draws no bar. -->
+                  <Grid x:Name="ScoreCell"
+                        Width="{Binding ScoreColumn.Width}"
+                        ColumnDefinitions="Auto,*">
+                    <TextBlock Grid.Column="0"
+                               Classes="cell tc-num"
+                               MinWidth="40"
+                               Text="{Binding ScoreText}" />
+                    <controls:ScoreBar Grid.Column="1"
+                                       Classes.good="{Binding IsScoreGood}"
+                                       Classes.watch="{Binding IsScoreWatch}"
+                                       Classes.reject="{Binding IsScoreReject}"
+                                       Height="4"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center"
+                                       IsVisible="{Binding HasScore}"
+                                       Value="{Binding ScoreValue}" />
+                  </Grid>
 
                   <!-- Spec 12.4's five per-frame actions, behind one row-end button so the row
                        stays readable. Preview is spec 11.5's modal and stays disabled until
