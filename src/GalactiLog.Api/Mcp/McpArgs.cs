@@ -1,4 +1,5 @@
 using GalactiLog.Api.Endpoints;
+using GalactiLog.Api.Services;
 
 namespace GalactiLog.Api.Mcp;
 
@@ -52,6 +53,19 @@ internal static class McpArgs
         => V1Params.TryDate(raw, out var date)
             ? date
             : throw ApiException.BadRequest($"{name} must be a night written YYYY-MM-DD, for example 2026-03-14");
+
+    /// <summary>The from_date / to_date window, each end optional and inclusive; null or empty is
+    /// no bound, as list_nights reads it. Crossed ends are refused: they would select nothing,
+    /// which a model would read as an empty log.</summary>
+    public static NightRange Nights(string? fromDate, string? toDate)
+    {
+        DateOnly? from = string.IsNullOrEmpty(fromDate) ? null : Night(fromDate, "from_date");
+        DateOnly? to = string.IsNullOrEmpty(toDate) ? null : Night(toDate, "to_date");
+        return from > to
+            ? throw ApiException.Validation(
+                $"from_date ({fromDate}) must be on or before to_date ({toDate}); both nights are inclusive")
+            : new NightRange(from, to);
+    }
 
     public static int Page(int page)
         => page >= 1 ? page : throw ApiException.Validation("page must be greater than or equal to 1");

@@ -109,10 +109,33 @@ public class RigBreakdownTests
         await using var fixture = await TargetsApiFixture.StartAsync();
         using var targets = Service(fixture);
 
-        var page = await targets.ListFramesAsync(fixture.M31.Id, 1, 100, new FrameRigFilter(telescope, camera), default);
+        var page = await targets.ListFramesAsync(fixture.M31.Id, 1, 100, NightRange.All, new FrameRigFilter(telescope, camera), default);
 
         Assert.Equal(expected, page.Total);
         Assert.Equal(expected, page.Items.Count);
+    }
+
+    [Fact]
+    public async Task Frames_WithARigAndANightWindow_KeepTheFramesThatMatchBoth()
+    {
+        await using var fixture = await TargetsApiFixture.StartAsync();
+        using var targets = Service(fixture);
+        var all = await targets.ListFramesAsync(fixture.M31.Id, 1, 100, NightRange.All, default);
+        var rc8 = (await targets.ListFramesAsync(fixture.M31.Id, 1, 100, NightRange.All, new FrameRigFilter("RC8"), default))
+            .Items.Select(frame => frame.Id).ToHashSet();
+        var nights = all.Items.Select(frame => DateOnly.Parse(frame.SessionDate!)).Distinct().ToList();
+        Assert.True(nights.Count > 1, "the fixture should span more than one night");
+
+        foreach (var night in nights)
+        {
+            var window = new NightRange(night, night);
+            var inWindow = (await targets.ListFramesAsync(fixture.M31.Id, 1, 100, window, default)).Items.Select(frame => frame.Id);
+            var both = await targets.ListFramesAsync(fixture.M31.Id, 1, 100, window, new FrameRigFilter("RC8"), default);
+
+            var expected = inWindow.Where(rc8.Contains).ToList();
+            Assert.Equal(expected, both.Items.Select(frame => frame.Id));
+            Assert.Equal(expected.Count, both.Total);
+        }
     }
 
     [Fact]
@@ -121,8 +144,8 @@ public class RigBreakdownTests
         await using var fixture = await TargetsApiFixture.StartAsync();
         using var targets = Service(fixture);
 
-        var first = await targets.ListFramesAsync(fixture.M31.Id, 1, 2, new FrameRigFilter("RC8"), default);
-        var second = await targets.ListFramesAsync(fixture.M31.Id, 2, 2, new FrameRigFilter("RC8"), default);
+        var first = await targets.ListFramesAsync(fixture.M31.Id, 1, 2, NightRange.All, new FrameRigFilter("RC8"), default);
+        var second = await targets.ListFramesAsync(fixture.M31.Id, 2, 2, NightRange.All, new FrameRigFilter("RC8"), default);
 
         Assert.Equal(3, first.Total);
         Assert.Equal(3, second.Total);
@@ -139,7 +162,7 @@ public class RigBreakdownTests
         using var targets = Service(fixture);
 
         var refused = await Assert.ThrowsAsync<ApiException>(
-            () => targets.ListFramesAsync(fixture.MergedAway.Id, 1, 10, new FrameRigFilter("RC8"), default));
+            () => targets.ListFramesAsync(fixture.MergedAway.Id, 1, 10, NightRange.All, new FrameRigFilter("RC8"), default));
 
         Assert.Equal("Target not found", refused.Message);
     }

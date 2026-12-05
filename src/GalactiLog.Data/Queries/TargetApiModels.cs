@@ -41,7 +41,8 @@ public sealed record TargetApiRow(
     IReadOnlyList<string> Equipment);
 
 /// <summary>One page of <see cref="TargetApiRow"/>. <paramref name="Total"/> counts every
-/// resolved, unmerged target with a LIGHT frame, not the page.</summary>
+/// resolved, unmerged target with a LIGHT frame (in the night window, when one is given), not
+/// the page.</summary>
 public sealed record TargetApiPage(IReadOnlyList<TargetApiRow> Rows, int Total);
 
 /// <summary>One LIGHT frame as the local API reports it. Deliberately without the file path, the
@@ -50,6 +51,13 @@ public sealed record TargetApiPage(IReadOnlyList<TargetApiRow> Rows, int Total);
 /// groups on the stored name and everything else folds it.</param>
 /// <param name="ArcsecPerPixel">The frame's plate scale, which the API reports nowhere and uses
 /// only to convert an HFR to arcseconds.</param>
+/// <param name="RaDeg">The <c>ra_deg</c> column: the pointing the capture software wrote in the
+/// header (<c>RA</c>, else <c>OBJCTRA</c>), in degrees, as written. Not a plate solve.</param>
+/// <param name="DecDeg">The <c>dec_deg</c> column (<c>DEC</c>, else <c>OBJCTDEC</c>), as
+/// <paramref name="RaDeg"/>.</param>
+/// <param name="RotatorPosition">The rotator's mechanical angle in degrees (N.I.N.A.'s CSV, else
+/// <c>OBJCTROT</c>); null without a rotator.</param>
+/// <param name="PierSide">The pier side as N.I.N.A.'s image metadata CSV wrote it.</param>
 public sealed record TargetApiFrame(
     Guid Id,
     DateTime? CaptureDate,
@@ -81,10 +89,14 @@ public sealed record TargetApiFrame(
     double? AmbientTemp,
     double? Humidity,
     double? CloudCover,
-    double? ArcsecPerPixel);
+    double? ArcsecPerPixel,
+    double? RaDeg = null,
+    double? DecDeg = null,
+    double? RotatorPosition = null,
+    string? PierSide = null);
 
 /// <summary>One page of a target's frames. <paramref name="Total"/> counts every LIGHT frame of
-/// the target.</summary>
+/// the target (in the night window, when one is given).</summary>
 public sealed record TargetApiFramePage(IReadOnlyList<TargetApiFrame> Frames, int Total);
 
 /// <summary>One night of one target: its frames in capture order, its note, and the camera

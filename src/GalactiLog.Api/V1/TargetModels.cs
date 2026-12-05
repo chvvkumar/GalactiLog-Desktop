@@ -25,6 +25,14 @@ public sealed record V1TargetPage
     public required int Page { get; init; }
     public required int PageSize { get; init; }
     public required int Total { get; init; }
+
+    /// <summary>The web's <c>totals_scope</c>: <c>all_frames</c> when each target's totals cover
+    /// all its frames, <c>matching_frames</c> when a night window narrowed them to the frames in
+    /// it.</summary>
+    public string TotalsScope { get; init; } = AllFrames;
+
+    public const string AllFrames = "all_frames";
+    public const string MatchingFrames = "matching_frames";
 }
 
 public sealed record V1TargetDetail : V1TargetSummary
@@ -151,6 +159,24 @@ public sealed record V1Frame
     public double? AmbientTemp { get; init; }
     public double? Humidity { get; init; }
     public double? CloudCover { get; init; }
+
+    // Not in the web's Frame: the desktop's additions, so a client can tell framings apart.
+
+    /// <summary>Degrees, 0 to 360: the pointing the capture software wrote in the header
+    /// (<c>RA</c>, else <c>OBJCTRA</c>), stored as written. Not a plate solve and not
+    /// precessed.</summary>
+    public double? RaDeg { get; init; }
+
+    /// <summary>Degrees, -90 to 90 (<c>DEC</c>, else <c>OBJCTDEC</c>), as <see cref="RaDeg"/>.</summary>
+    public double? DecDeg { get; init; }
+
+    /// <summary>Degrees: the rotator's mechanical angle, not the sky position angle. Null
+    /// without a rotator.</summary>
+    public double? RotatorPosition { get; init; }
+
+    /// <summary>The mount's pier side as the capture software recorded it (for example
+    /// <c>East</c> or <c>West</c>).</summary>
+    public string? PierSide { get; init; }
 }
 
 public sealed record V1FramePage

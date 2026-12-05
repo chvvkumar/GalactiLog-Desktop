@@ -250,6 +250,10 @@ public class TargetApiQueryTests
             frame.Humidity = 21;
             frame.CloudCover = 22;
             frame.ArcsecPerPixel = 23;
+            frame.RaDeg = 24;
+            frame.DecDeg = 25;
+            frame.RotatorPosition = 26;
+            frame.PierSide = "East";
         });
 
         var page = fixture.Query.Frames(target.Id, 1, 10);
@@ -258,7 +262,7 @@ public class TargetApiQueryTests
         Assert.Equal(
             new TargetApiFrame(
                 stored.Id, capture, Night, "Ha", 1, "RC8", "ASI2600MM", 2, 3, 4, 5, "header", 6, 7, 8, 9, "phd2",
-                10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23),
+                10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, "East"),
             Assert.Single(page.Frames));
         Assert.Equal(page.Frames, fixture.Query.AllFrames(target.Id));
         Assert.Equal(page.Frames, fixture.Query.Session(target.Id, Night).Frames);

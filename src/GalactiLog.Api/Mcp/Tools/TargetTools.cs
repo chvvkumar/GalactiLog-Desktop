@@ -14,6 +14,15 @@ public static class TargetReadTools
     private const string TargetIdText =
         "The target's id: a UUID from search_targets or list_targets, not the target's name.";
 
+    private const string FromDateText =
+        "The first night to include, written YYYY-MM-DD, inclusive. Nights are the imaging nights " +
+        "the other tools report (a night spans midnight), not calendar dates of capture times. " +
+        "Omit for no lower bound.";
+
+    private const string ToDateText =
+        "The last night to include, written YYYY-MM-DD, inclusive. Omit for no upper bound. Must " +
+        "not be before from_date.";
+
     [McpServerTool(Name = "search_targets", Title = "Search targets", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Finds targets in the user's imaging log by name, best match first. Matches the primary " +
@@ -42,7 +51,11 @@ public static class TargetReadTools
         "Lists the targets the user has imaged, one page at a time, each with its id, names, " +
         "position (RA and Dec in degrees, J2000), object type, total integration in seconds, frame " +
         "count, seconds per filter, equipment, and first and last night. The answer's total counts " +
-        "every target and next_page is the page to ask for next, or null on the last page.")]
+        "every target and next_page is the page to ask for next, or null on the last page. " +
+        "With from_date or to_date the list covers only that window of nights: every total " +
+        "(integration, frame count, seconds per filter, equipment, first and last night) counts " +
+        "only the target's frames from those nights, a target with no frame in the window is " +
+        "left out, and total counts the targets left.")]
     public static async Task<McpPage<V1TargetSummary>> ListTargets(
         ITargetsApi targets,
         [Description("The page to return, from 1.")] [Range(1, int.MaxValue)] int page = 1,
@@ -54,8 +67,11 @@ public static class TargetReadTools
         [Description(
             "True for descending, false for ascending. Omit for the usual order: name and " +
             "equipment A to Z, the others largest or most recent first.")] bool? descending = null,
+        [Description(FromDateText)] string? from_date = null,
+        [Description(ToDateText)] string? to_date = null,
         CancellationToken ct = default)
     {
+        var nights = McpArgs.Nights(from_date, to_date);
         var sort = sort_by switch
         {
             "integration" => TargetSort.Integration,
@@ -68,7 +84,8 @@ public static class TargetReadTools
             McpArgs.Page(page),
             McpArgs.PageSize(page_size, McpLimits.MaxTargetPageSize),
             sort,
-            descending ?? sort is not (TargetSort.Name or TargetSort.Equipment));
+            descending ?? sort is not (TargetSort.Name or TargetSort.Equipment),
+            nights);
 
         var result = await targets.ListAsync(query, ct);
         return new McpPage<V1TargetSummary>
@@ -138,8 +155,17 @@ public static class TargetReadTools
         "altitude in degrees and airmass. Frames are large; prefer get_session or get_target " +
         "when a night's or a target's medians answer the question. Pass telescope or camera to " +
         "keep one rig's frames only; a frame's own telescope and camera are the names its file " +
-        "recorded, which may be an alias of the name passed. The answer's total counts every " +
-        "frame kept and next_page is the page to ask for next, or null on the last page.")]
+        "recorded, which may be an alias of the name passed. With from_date or to_date only " +
+        "frames from that window of nights are listed. The answer's total counts every frame " +
+        "kept and next_page is the page to ask for next, or null on the last page. " +
+        "Each frame also carries its pointing, which tells framings of one target apart: ra_deg " +
+        "(0 to 360) and dec_deg (-90 to 90) are the mount's coordinates in degrees as the " +
+        "capture software wrote them in the FITS header (RA and DEC, else OBJCTRA and OBJCTDEC), " +
+        "stored as written, not precessed (N.I.N.A. writes J2000); they are not a plate solve of " +
+        "the image, so expect the mount's pointing error. rotator_position is the rotator's " +
+        "mechanical angle in degrees, not the sky position angle, and is null without a " +
+        "rotator. pier_side is the side of the pier the mount was on, as N.I.N.A.'s image metadata " +
+        "recorded it (text as written, for example East or West), or null.")]
     public static async Task<McpPage<V1Frame>> ListFrames(
         ITargetsApi targets,
         [Description(TargetIdText)] string target_id,
@@ -153,16 +179,19 @@ public static class TargetReadTools
             "Only frames taken with this camera: its name as get_target's rig_totals and " +
             "equipment give it, matched exactly but ignoring case (an alias the user set up " +
             "counts as its name). Omit for every camera.")] string? camera = null,
+        [Description(FromDateText)] string? from_date = null,
+        [Description(ToDateText)] string? to_date = null,
         CancellationToken ct = default)
     {
         var id = McpArgs.TargetId(target_id);
         var number = McpArgs.Page(page);
         var size = McpArgs.PageSize(page_size, McpLimits.MaxFramePageSize);
+        var nights = McpArgs.Nights(from_date, to_date);
 
-        // Without a rig the call is the REST route's own, unchanged.
+        // Without a rig the call is the one the REST route makes.
         var result = string.IsNullOrWhiteSpace(telescope) && string.IsNullOrWhiteSpace(camera)
-            ? await targets.ListFramesAsync(id, number, size, ct)
-            : await targets.ListFramesAsync(id, number, size, new FrameRigFilter(telescope, camera), ct);
+            ? await targets.ListFramesAsync(id, number, size, nights, ct)
+            : await targets.ListFramesAsync(id, number, size, nights, new FrameRigFilter(telescope, camera), ct);
         return new McpPage<V1Frame>
         {
             Items = result.Items,

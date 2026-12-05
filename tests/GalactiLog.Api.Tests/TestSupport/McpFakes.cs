@@ -80,7 +80,7 @@ internal sealed class McpFakeTargetsApi : ITargetsApi
             "session", targetId, date));
     }
 
-    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, CancellationToken ct)
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, CancellationToken ct)
     {
         RequireKnown(targetId);
         var first = (page - 1) * pageSize;
@@ -91,12 +91,12 @@ internal sealed class McpFakeTargetsApi : ITargetsApi
         ];
         return Task.FromResult(Record(
             new V1FramePage { Items = items, Page = page, PageSize = pageSize, Total = FrameTotal },
-            "frames", targetId, page, pageSize));
+            "frames", targetId, page, pageSize, nights));
     }
 
     // One frame of the chosen rig, so a test can see the filter was passed down and the page
     // describes what was kept.
-    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, FrameRigFilter rig, CancellationToken ct)
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, FrameRigFilter rig, CancellationToken ct)
     {
         RequireKnown(targetId);
         List<V1Frame> items = page == 1

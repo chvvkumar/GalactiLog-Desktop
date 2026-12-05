@@ -145,11 +145,11 @@ public partial class McpToolTests
     // and every client that learned the old one. A name ending in ! is required.
     [Theory]
     [InlineData("search_targets", "query!,limit")]
-    [InlineData("list_targets", "page,page_size,sort_by,descending")]
+    [InlineData("list_targets", "page,page_size,sort_by,descending,from_date,to_date")]
     [InlineData("get_target", "target_id!")]
     [InlineData("list_sessions", "target_id!,page,page_size")]
     [InlineData("get_session", "target_id!,session_date!")]
-    [InlineData("list_frames", "target_id!,page,page_size,telescope,camera")]
+    [InlineData("list_frames", "target_id!,page,page_size,telescope,camera,from_date,to_date")]
     [InlineData("get_acquisition_export", "target_id!,session_dates,page,page_size")]
     [InlineData("list_nights", "year,from_date,to_date,newest_first,page,page_size,include_rigs")]
     [InlineData("get_library_stats", "")]
@@ -335,7 +335,7 @@ public partial class McpToolTests
         var first = await McpClient.ResultAsync(fixture.Host, "list_frames", $$"""{"target_id":"{{Known}}"}""");
         var last = await McpClient.ResultAsync(fixture.Host, "list_frames", $$"""{"target_id":"{{Known}}","page":2,"page_size":100}""");
 
-        Assert.Equal(["frames", McpFakeTargetsApi.Known, 1, McpLimits.DefaultFramePageSize], fixture.Targets.Calls[0]);
+        Assert.Equal(["frames", McpFakeTargetsApi.Known, 1, McpLimits.DefaultFramePageSize, NightRange.All], fixture.Targets.Calls[0]);
         Assert.Equal(McpLimits.DefaultFramePageSize, first.GetProperty("items").GetArrayLength());
         Assert.Equal(120, first.GetProperty("total").GetInt32());
         Assert.Equal(2, first.GetProperty("next_page").GetInt32());
@@ -344,6 +344,26 @@ public partial class McpToolTests
 
         var rest = await RestAsync(fixture.Host, $"/api/v1/targets/{Known}/frames");
         Assert.Equal(McpClient.Names(rest.GetProperty("items")[0]), McpClient.Names(first.GetProperty("items")[0]));
+    }
+
+    [Theory]
+    [InlineData("""{"from_date":"2026-03-01","to_date":"2026-03-14"}""", "2026-03-01", "2026-03-14")]
+    [InlineData("""{"from_date":"2026-03-14","to_date":"2026-03-14"}""", "2026-03-14", "2026-03-14")]
+    [InlineData("""{"from_date":"2026-03-01"}""", "2026-03-01", null)]
+    [InlineData("""{"to_date":"2026-03-14","from_date":""}""", null, "2026-03-14")]
+    public async Task ListFramesAndListTargets_PassTheNightWindowDown(string window, string? from, string? to)
+    {
+        await using var fixture = await StartAsync();
+        var expected = new NightRange(
+            from is null ? null : DateOnly.Parse(from, System.Globalization.CultureInfo.InvariantCulture),
+            to is null ? null : DateOnly.Parse(to, System.Globalization.CultureInfo.InvariantCulture));
+        var frameArguments = $$"""{"target_id":"{{Known}}",""" + window[1..];
+
+        await McpClient.ResultAsync(fixture.Host, "list_frames", frameArguments);
+        await McpClient.ResultAsync(fixture.Host, "list_targets", window);
+
+        Assert.Equal(expected, fixture.Targets.Calls[0][4]);
+        Assert.Equal(expected, Assert.IsType<TargetListQuery>(fixture.Targets.Calls[1][1]).Nights);
     }
 
     [Fact]
@@ -515,6 +535,10 @@ public partial class McpToolTests
     [InlineData("get_acquisition_export", """{"target_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","session_dates":["2026-03-14","yesterday"]}""", "session_dates entries must be a night written YYYY-MM-DD")]
     [InlineData("list_nights", """{"from_date":"March 2026"}""", "from_date must be a night written YYYY-MM-DD")]
     [InlineData("list_nights", """{"to_date":"2026-3-1"}""", "to_date must be a night written YYYY-MM-DD")]
+    [InlineData("list_frames", """{"target_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","from_date":"last week"}""", "from_date must be a night written YYYY-MM-DD")]
+    [InlineData("list_frames", """{"target_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","from_date":"2026-03-15","to_date":"2026-03-14"}""", "from_date (2026-03-15) must be on or before to_date (2026-03-14)")]
+    [InlineData("list_targets", """{"to_date":"2026-02-30"}""", "to_date must be a night written YYYY-MM-DD")]
+    [InlineData("list_targets", """{"from_date":"2026-03-15","to_date":"2026-03-14"}""", "from_date (2026-03-15) must be on or before to_date (2026-03-14)")]
     [InlineData("list_targets", """{"sort_by":"lastSession"}""", "sort_by must be one of: integration, last_session, name, equipment")]
     [InlineData("search_targets", """{"query":"   "}""", "query must not be empty")]
     public async Task ABadArgument_OrAnUnknownId_FailsTheCall_WithWhatToDoAboutIt(string tool, string arguments, string expected)

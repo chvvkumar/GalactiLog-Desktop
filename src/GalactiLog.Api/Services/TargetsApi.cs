@@ -56,13 +56,14 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
             _ => TargetApiSort.Integration,
         };
 
-        var page = _targets.List(sort, query.Descending, query.Page, query.PageSize);
+        var page = _targets.List(sort, query.Descending, query.Page, query.PageSize, query.Nights.From, query.Nights.To);
         return Task.FromResult(new V1TargetPage
         {
             Items = [.. page.Rows.Select(Summary)],
             Page = query.Page,
             PageSize = query.PageSize,
             Total = page.Total,
+            TotalsScope = query.Nights.IsBounded ? V1TargetPage.MatchingFrames : V1TargetPage.AllFrames,
         });
     }
 
@@ -164,15 +165,15 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
             target.PrimaryName, date, session.Frames, session.Notes, session.Offset, _aliases.Current));
     }
 
-    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, CancellationToken ct)
-        => ListFramesAsync(targetId, page, pageSize, new FrameRigFilter(), ct);
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, CancellationToken ct)
+        => ListFramesAsync(targetId, page, pageSize, nights, new FrameRigFilter(), ct);
 
-    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, FrameRigFilter rig, CancellationToken ct)
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, FrameRigFilter rig, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         RequireTarget(targetId);
         var map = _aliases.Current;
-        var frames = _targets.Frames(targetId, page, pageSize, rig.Telescope, rig.Camera);
+        var frames = _targets.Frames(targetId, page, pageSize, rig.Telescope, rig.Camera, nights.From, nights.To);
 
         return Task.FromResult(new V1FramePage
         {
@@ -213,6 +214,13 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
                     AmbientTemp = V1Values.Finite(frame.AmbientTemp),
                     Humidity = V1Values.Finite(frame.Humidity),
                     CloudCover = V1Values.Finite(frame.CloudCover),
+
+                    // The pointing as stored at ingest: header coordinates, never a plate solve,
+                    // and the rotator's mechanical angle, not a sky position angle.
+                    RaDeg = V1Values.Finite(frame.RaDeg),
+                    DecDeg = V1Values.Finite(frame.DecDeg),
+                    RotatorPosition = V1Values.Finite(frame.RotatorPosition),
+                    PierSide = frame.PierSide,
                 }),
             ],
             Page = page,

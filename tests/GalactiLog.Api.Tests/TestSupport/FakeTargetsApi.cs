@@ -58,7 +58,7 @@ internal sealed class FakeTargetsApi : ITargetsApi
             "session", targetId, date));
     }
 
-    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, CancellationToken ct)
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, CancellationToken ct)
     {
         RequireKnown(targetId);
         return Task.FromResult(Record(
@@ -66,7 +66,7 @@ internal sealed class FakeTargetsApi : ITargetsApi
             "frames", targetId, page, pageSize));
     }
 
-    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, FrameRigFilter rig, CancellationToken ct)
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, FrameRigFilter rig, CancellationToken ct)
     {
         RequireKnown(targetId);
         return Task.FromResult(Record(

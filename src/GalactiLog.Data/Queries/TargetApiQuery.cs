@@ -42,7 +42,7 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
 
     private const int IdentityColumnCount = 10;
 
-    // 31 columns, read by ReadFrame in this order.
+    // 35 columns, read by ReadFrame in this order.
     private const string FrameColumns =
         """
         i.id, i.capture_date, i.session_date, i.filter_used, i.exposure_time, i.telescope, i.camera,
@@ -50,7 +50,8 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
         i.guiding_rms_arcsec, i.guiding_rms_ra_arcsec, i.guiding_rms_dec_arcsec, i.guiding_rms_source,
         i.adu_mean, i.adu_median, i.adu_stdev, i.sky_quality, i.camera_gain, i.sensor_temp,
         i.focuser_position, i.focuser_temp, i.altitude_deg, i.airmass, i.ambient_temp, i.humidity,
-        i.cloud_cover, i.arcsec_per_pixel
+        i.cloud_cover, i.arcsec_per_pixel,
+        i.ra_deg, i.dec_deg, i.rotator_position, i.pier_side
         """;
 
     // Capture time ascending with the frames that have none last, then id, so a page boundary
@@ -87,16 +88,23 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
     /// </remarks>
     /// <param name="page">1-based; clamped to at least 1.</param>
     /// <param name="pageSize">Clamped to at least 1.</param>
-    public TargetApiPage List(TargetApiSort sort, bool descending, int page, int pageSize)
+    /// <param name="fromNight">The first night counted, inclusive, or null for no lower bound.</param>
+    /// <param name="toNight">The last night counted, inclusive, or null for no upper bound. With
+    /// either bound every total (integration, frames, filter totals, equipment, first and last
+    /// night) covers only the frames whose <c>session_date</c> is in the window, and a target with
+    /// no frame in it is not listed.</param>
+    public TargetApiPage List(
+        TargetApiSort sort, bool descending, int page, int pageSize, DateOnly? fromNight = null, DateOnly? toNight = null)
     {
         var map = aliases.Current;
         page = Math.Max(1, page);
         pageSize = Math.Max(1, pageSize);
+        var window = new NightWindow(fromNight, toNight);
 
         using var context = Open(out var connection);
 
-        var groups = ReadGroups(connection);
-        var equipment = sort == TargetApiSort.Equipment ? ReadEquipment(connection, map, null) : null;
+        var groups = ReadGroups(connection, window);
+        var equipment = sort == TargetApiSort.Equipment ? ReadEquipment(connection, map, null, window) : null;
         groups.Sort(Order(sort, descending, equipment));
 
         var offset = (long)(page - 1) * pageSize;
@@ -107,8 +115,8 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
 
         var slice = groups.GetRange((int)offset, (int)Math.Min(pageSize, groups.Count - offset));
         var ids = slice.ConvertAll(group => group.Target.Id);
-        equipment ??= ReadEquipment(connection, map, ids);
-        var filterTotals = ReadFilterTotals(connection, map, ids);
+        equipment ??= ReadEquipment(connection, map, ids, window);
+        var filterTotals = ReadFilterTotals(connection, map, ids, window);
 
         var rows = slice.ConvertAll(group => new TargetApiRow(
             group.Target,
@@ -124,32 +132,34 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
         return new TargetApiPage(rows, groups.Count);
     }
 
-    /// <summary>One page of a target's LIGHT frames in capture order.</summary>
-    /// <param name="page">1-based; clamped to at least 1.</param>
-    /// <param name="pageSize">Clamped to at least 1.</param>
-    public TargetApiFramePage Frames(Guid targetId, int page, int pageSize)
-        => Frames(targetId, page, pageSize, telescope: null, camera: null);
-
-    /// <summary>One page of a target's LIGHT frames in capture order, kept to one telescope, one
-    /// camera, or both. <see cref="TargetApiFramePage.Total"/> counts the frames that match.</summary>
+    /// <summary>One page of a target's LIGHT frames in capture order, optionally kept to one telescope,
+    /// one camera and a window of nights. <see cref="TargetApiFramePage.Total"/> counts the frames
+    /// that match.</summary>
     /// <remarks>
-    /// A name matches a frame when the two fold to the same canonical name through the alias map,
+    /// A rig name matches a frame when the two fold to the same canonical name through the alias map,
     /// compared without regard to case, so either the canonical name or any of its aliases selects
     /// every frame stored under any of its spellings. The fold happens here, over the target's
     /// distinct stored spellings, and the statement is then restricted to the spellings that
     /// matched, so paging stays in SQL. A frame with no telescope (or camera) recorded never
     /// matches a telescope (or camera) restriction.
     /// </remarks>
+    /// <param name="page">1-based; clamped to at least 1.</param>
+    /// <param name="pageSize">Clamped to at least 1.</param>
     /// <param name="telescope">The telescope to keep, or null or blank for every one.</param>
     /// <param name="camera">The camera to keep, or null or blank for every one.</param>
-    public TargetApiFramePage Frames(Guid targetId, int page, int pageSize, string? telescope, string? camera)
+    /// <param name="fromNight">The first night returned, inclusive, or null for no lower bound.</param>
+    /// <param name="toNight">The last night returned, inclusive, or null for no upper bound.</param>
+    public TargetApiFramePage Frames(
+        Guid targetId, int page, int pageSize, string? telescope = null, string? camera = null,
+        DateOnly? fromNight = null, DateOnly? toNight = null)
     {
         page = Math.Max(1, page);
         pageSize = Math.Max(1, pageSize);
 
         using var context = Open(out var connection);
         var parameters = new SqlParameters();
-        var scope = $"i.{SqlFragments.LightFrameOnly} AND i.resolved_target_id = {parameters.Add(targetId)}";
+        var scope = $"i.{SqlFragments.LightFrameOnly} AND i.resolved_target_id = {parameters.Add(targetId)}"
+            + new NightWindow(fromNight, toNight).Clause(parameters);
 
         if (!string.IsNullOrWhiteSpace(telescope) || !string.IsNullOrWhiteSpace(camera))
         {
@@ -592,8 +602,9 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
 
     // ---- the list's three reads --------------------------------------------------------
 
-    private static List<Group> ReadGroups(SqliteConnection connection)
+    private static List<Group> ReadGroups(SqliteConnection connection, NightWindow window)
     {
+        var parameters = new SqlParameters();
         using var command = connection.CreateCommand();
         command.CommandText =
             $"""
@@ -601,9 +612,10 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
                    sum(coalesce(i.exposure_time, 0)), count(*), min(i.session_date), max(i.session_date)
             FROM images i
             JOIN targets t ON t.id = i.resolved_target_id
-            WHERE i.{SqlFragments.LightFrameOnly} AND t.merged_into_id IS NULL
+            WHERE i.{SqlFragments.LightFrameOnly} AND t.merged_into_id IS NULL{window.Clause(parameters)}
             GROUP BY t.id;
             """;
+        parameters.ApplyTo(command);
 
         var groups = new List<Group>();
         using var reader = command.ExecuteReader();
@@ -622,7 +634,7 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
 
     // Null ids reads every target's equipment, which only the equipment order needs.
     private static Dictionary<Guid, SortedSet<string>> ReadEquipment(
-        SqliteConnection connection, AliasMap map, List<Guid>? ids)
+        SqliteConnection connection, AliasMap map, List<Guid>? ids, NightWindow window)
     {
         var parameters = new SqlParameters();
         using var command = connection.CreateCommand();
@@ -631,7 +643,7 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
             SELECT DISTINCT i.resolved_target_id, i.telescope, i.camera
             FROM images i
             JOIN targets t ON t.id = i.resolved_target_id
-            WHERE i.{SqlFragments.LightFrameOnly} AND t.merged_into_id IS NULL{IdClause(ids, parameters)};
+            WHERE i.{SqlFragments.LightFrameOnly} AND t.merged_into_id IS NULL{IdClause(ids, parameters)}{window.Clause(parameters)};
             """;
         parameters.ApplyTo(command);
 
@@ -660,7 +672,7 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
     }
 
     private static Dictionary<Guid, Dictionary<string, double>> ReadFilterTotals(
-        SqliteConnection connection, AliasMap map, List<Guid> ids)
+        SqliteConnection connection, AliasMap map, List<Guid> ids, NightWindow window)
     {
         var parameters = new SqlParameters();
         using var command = connection.CreateCommand();
@@ -668,7 +680,7 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
             $"""
             SELECT i.resolved_target_id, i.filter_used, sum(coalesce(i.exposure_time, 0))
             FROM images i
-            WHERE i.{SqlFragments.LightFrameOnly}{IdClause(ids, parameters)}
+            WHERE i.{SqlFragments.LightFrameOnly}{IdClause(ids, parameters)}{window.Clause(parameters)}
             GROUP BY i.resolved_target_id, i.filter_used
             ORDER BY i.filter_used;
             """;
@@ -805,7 +817,11 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
             SqlReaders.ReadNullableDouble(reader, 27),
             SqlReaders.ReadNullableDouble(reader, 28),
             SqlReaders.ReadNullableDouble(reader, 29),
-            SqlReaders.ReadNullableDouble(reader, 30));
+            SqlReaders.ReadNullableDouble(reader, 30),
+            SqlReaders.ReadNullableDouble(reader, 31),
+            SqlReaders.ReadNullableDouble(reader, 32),
+            SqlReaders.ReadNullableDouble(reader, 33),
+            SqlReaders.ReadText(reader, 34));
 
     // An OFFSET card is a number in every header that carries one, and json_extract hands a
     // quoted one back as text. Anything that is not a whole number in int range answers null
@@ -822,6 +838,18 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
         };
 
         return number is >= int.MinValue and <= int.MaxValue ? (int)number.Value : null;
+    }
+
+    // An inclusive range of imaging nights on images.session_date. Spec 5.1 stores a night as an
+    // invariant yyyy-MM-dd string, so the bounds are bound in that form and compare as text, which
+    // orders as the dates do. A frame with no session_date is outside any bounded window.
+    private readonly record struct NightWindow(DateOnly? From, DateOnly? To)
+    {
+        public string Clause(SqlParameters parameters)
+            => (From is { } from ? $" AND i.session_date >= {parameters.Add(Night(from))}" : "")
+                + (To is { } to ? $" AND i.session_date <= {parameters.Add(Night(to))}" : "");
+
+        private static string Night(DateOnly night) => night.ToString(SqlReaders.DateFormat, CultureInfo.InvariantCulture);
     }
 
     private sealed record Group(
