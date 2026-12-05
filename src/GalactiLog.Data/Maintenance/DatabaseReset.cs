@@ -125,6 +125,9 @@ public sealed class DatabaseReset(
         "user_settings",
         "openngc_catalog",
         "static_catalog_entries",
+        // The local API's bearer keys are access the user granted, not catalogue content: a reset
+        // that revoked every client would be a second, unannounced action.
+        "api_keys",
     ];
 
     /// <summary>Why a run ended. <see cref="ResetStatus.ScanInProgress"/> means nothing was

@@ -287,6 +287,46 @@ public sealed record GeneralSettings
     /// <summary>Spec 5.8.1's seven legal campaign gaps, declared once for the store and the page.</summary>
     public static IReadOnlyList<int> MosaicCampaignGapChoices { get; } = [0, 7, 14, 30, 90, 180, 365];
 
+    // The six local API keys, added in one edit so the general document has one shape for them.
+    // Each carries a compile-time default, so a document written by an earlier version reads the
+    // default and needs no migration (spec 5.8). The API's bearer keys are not settings: they
+    // live in the api_keys table, where only their digests are stored.
+
+    /// <summary>Whether the local HTTP server runs at all. Off until the user turns it on.</summary>
+    [JsonPropertyName("api_enabled")] public bool ApiEnabled { get; init; }
+
+    /// <summary>The TCP port the server listens on, 1024 to 65535. Clamped on read and refused
+    /// outside the range on save.</summary>
+    [JsonPropertyName("api_port")] public int ApiPort { get; init; } = DefaultApiPort;
+
+    /// <summary>One extra interface address the server binds beside 127.0.0.1, as an IP literal:
+    /// a LAN or Tailscale address. Null or empty means loopback only. A literal that is not an
+    /// address is refused on save; one this machine cannot bind is reported by the server's
+    /// status, never by a failed read.</summary>
+    [JsonPropertyName("api_bind_address")] public string? ApiBindAddress { get; init; }
+
+    /// <summary>Whether the server also serves the MCP endpoint. It has no effect while
+    /// <see cref="ApiEnabled"/> is off: there is no server to serve it.</summary>
+    [JsonPropertyName("api_mcp_enabled")] public bool ApiMcpEnabled { get; init; } = true;
+
+    /// <summary>Whether the MCP endpoint offers the tool that edits target and session notes.
+    /// The calling key must be allowed to write as well.</summary>
+    [JsonPropertyName("api_mcp_allow_notes")] public bool ApiMcpAllowNotes { get; init; }
+
+    /// <summary>Whether the MCP endpoint offers the tool that starts a scan. The calling key must
+    /// be allowed to write as well.</summary>
+    [JsonPropertyName("api_mcp_allow_scan")] public bool ApiMcpAllowScan { get; init; }
+
+    /// <summary>The port a profile that never chose one listens on.</summary>
+    public const int DefaultApiPort = 8473;
+
+    /// <summary>The lowest port the server accepts: below it a port needs elevation on some
+    /// systems and belongs to well-known services on all of them.</summary>
+    public const int MinApiPort = 1024;
+
+    /// <summary>The highest TCP port.</summary>
+    public const int MaxApiPort = 65535;
+
     // Preserves any key this version of GalactiLog does not recognize, so a read-modify-write
     // cycle never drops a future key (design-spec 5.8: "an unrecognized key is preserved").
     [JsonExtensionData]

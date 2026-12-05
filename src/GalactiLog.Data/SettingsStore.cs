@@ -682,6 +682,7 @@ public sealed class SettingsStore
         ActivityRetentionDays = Math.Clamp(g.ActivityRetentionDays, 1, 3650),
         AppLogRetentionDays = Math.Clamp(g.AppLogRetentionDays, 1, 3650),
         AppLogMaxRows = Math.Clamp(g.AppLogMaxRows, 1000, 500_000),
+        ApiPort = Math.Clamp(g.ApiPort, GeneralSettings.MinApiPort, GeneralSettings.MaxApiPort),
         MosaicKeywords = NormalizeKeywords(g.MosaicKeywords),
         MosaicCampaignGapDays = GeneralSettings.MosaicCampaignGapChoices.Contains(g.MosaicCampaignGapDays)
             ? g.MosaicCampaignGapDays
@@ -728,6 +729,15 @@ public sealed class SettingsStore
             throw new SettingsValidationException($"general.mosaic_campaign_gap_days must be one of 0, 7, 14, 30, 90, 180, 365, got {g.MosaicCampaignGapDays}.");
         if (g.MosaicPositionToleranceArcmin is < 0 or > 600 || double.IsNaN(g.MosaicPositionToleranceArcmin))
             throw new SettingsValidationException($"general.mosaic_position_tolerance_arcmin must be 0-600, got {g.MosaicPositionToleranceArcmin}.");
+        if (g.ApiPort is < GeneralSettings.MinApiPort or > GeneralSettings.MaxApiPort)
+            throw new SettingsValidationException($"general.api_port must be {GeneralSettings.MinApiPort}-{GeneralSettings.MaxApiPort}, got {g.ApiPort}.");
+        if (!string.IsNullOrEmpty(g.ApiBindAddress))
+        {
+            if (!IpLiteral.TryParse(g.ApiBindAddress, out var bindAddress))
+                throw new SettingsValidationException("general.api_bind_address must be empty or an IP address.");
+            if (IpLiteral.IsUnspecified(bindAddress))
+                throw new SettingsValidationException("general.api_bind_address must name one interface, not every interface.");
+        }
         if (g.DefaultPageSize <= 0)
             throw new SettingsValidationException("general.default_page_size must be positive.");
         if (g.ThumbnailWidth <= 0)

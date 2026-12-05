@@ -41,6 +41,8 @@ public class MigrationTests
         "mosaic_suggestions",
         // Migration 0009 (SessionGradeAxes): a night's own grade axes.
         "session_grade_axes",
+        // Migration 0010 (ApiKeys): the local API's bearer keys.
+        "api_keys",
         "__EFMigrationsHistory",
         // EF Core 10 adds this internal table to serialize concurrent migration runs.
         // Not part of design-spec 5; a runtime detail of the migrations infrastructure.

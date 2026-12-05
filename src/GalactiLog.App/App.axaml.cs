@@ -221,6 +221,15 @@ public partial class App : Application
                 // the setting untouched subscribes and does nothing.
                 services.GetRequiredService<ScanCompletionWatcher>().Start();
 
+                // The local API server, started here for the same reason the ones above are: the
+                // CLI branch of Program.Main returns before Avalonia is built, and AppHost does
+                // not even register it for a command-line run, so the CLI never opens a port. Off
+                // by default. Start returns at once and the bind happens on the thread pool; a
+                // port another program holds ends as a status on the settings page and a log
+                // line, never as a failed start of the application.
+                var localApi = services.GetRequiredService<LocalApiService>();
+                localApi.Start();
+
                 // Spec 12.11 behaviour 3 (Phase 11 Task 1). Started here, beside the three above
                 // and after the window exists, because a second launch's activation has to reach a
                 // window rather than a half-built application. The gate raises this on its own
@@ -270,6 +279,12 @@ public partial class App : Application
                     // (Task 2's rule) and stopping a listener cannot affect it either way.
                     Gate?.StopListening();
 
+                    // The local API is a scan trigger like the watcher and the scheduler, so it
+                    // is closed before the drain rather than inside it: from here no request can
+                    // start a scan, and the server begins letting go of its port. Returns at
+                    // once, so the drain's signature, body and budget are unchanged.
+                    localApi.BeginStop();
+
                     DrainForShutdown(
                         services.GetRequiredService<WatcherService>(),
                         services.GetRequiredService<ScanScheduler>(),
@@ -277,6 +292,11 @@ public partial class App : Application
                         thumbnails,
                         services.GetRequiredService<UpdateService>(),
                         services.GetRequiredService<StagingCopyService>());
+
+                    // The stop began before the drain and has normally finished under it. Bounded,
+                    // and after the drain so it takes nothing from the scan's five seconds; a
+                    // server still stopping is left to the container's own disposal.
+                    localApi.WaitForStop(LocalApiService.StopBudget);
                 };
 
                 // Spec 12.1's setup wizard is posted from NewShell above, which is the one place a

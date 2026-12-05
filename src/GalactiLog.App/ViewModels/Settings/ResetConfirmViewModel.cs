@@ -110,6 +110,7 @@ public sealed partial class ResetConfirmViewModel : ObservableObject, IModalPage
         ["user_settings"] = "Your settings: library folders, observer location, display and storage preferences",
         ["openngc_catalog"] = "The shipped OpenNGC catalogue",
         ["static_catalog_entries"] = "The shipped static catalogue entries",
+        ["api_keys"] = "The API keys you created, so clients that use the local API keep working",
     };
 
     /// <summary>What the confirmation itemizes as deleted, in

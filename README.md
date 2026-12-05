@@ -4,7 +4,7 @@
 
 Windows desktop session logger for astrophotography. Indexes the FITS and XISF frames N.I.N.A. writes, the PHD2 guide logs beside them, and turns a folder tree into targets, nights, quality metrics and guiding figures.
 
-[Releases](https://github.com/chvvkumar/GalactiLog-Desktop/releases) | [Installation](#installation) | [Features](#features) | [Command line](#command-line) | [Telemetry](#telemetry) | [Building from source](#building-from-source)
+[Releases](https://github.com/chvvkumar/GalactiLog-Desktop/releases) | [Installation](#installation) | [Features](#features) | [Command line](#command-line) | [Local API](#local-api) | [Telemetry](#telemetry) | [Building from source](#building-from-source)
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -82,7 +82,7 @@ Uninstalling removes the binaries and leaves the data folder in place. Set the `
 
 ### Network use
 
-Everything works offline except name resolution for unknown targets (SIMBAD and Sesame), the Sky view images (CDS hips2fits, switchable off under Settings, General), update checks (GitHub), the daily anonymous usage report when telemetry is on (`ninadash.challa.co`), and the N.I.N.A. and Stellarium instances you configure yourself. GalactiLog opens no listening ports.
+Everything works offline except name resolution for unknown targets (SIMBAD and Sesame), the Sky view images (CDS hips2fits, switchable off under Settings, General), update checks (GitHub), the daily anonymous usage report when telemetry is on (`ninadash.challa.co`), and the N.I.N.A. and Stellarium instances you configure yourself. GalactiLog opens no listening ports unless you turn on the [local API](#local-api), which is off by default.
 
 ## Command line
 
@@ -102,6 +102,59 @@ The same executable serves as a command line tool when given an argument. From a
 `--json` emits one JSON object on stdout. `--quiet` suppresses progress but never the result. `inspect` and `dump-headers` do not open the database, so they work while the desktop application is running. Exit codes: 0 success, 1 nothing resolved, 2 bad arguments, 3 input error, 4 database error, 5 cancelled, 6 data location unavailable, 70 unhandled error.
 
 A second launch of the desktop application while one is running brings the existing window forward and exits. `--minimized` starts it in the notification area, which is how the Start with Windows shortcut launches it.
+
+## Local API
+
+GalactiLog can serve its catalogue to your own scripts, dashboards and AI assistants over HTTP. It is off by default; turn it on under Settings, External Tools, Local API. The server runs inside the desktop application, so it answers while GalactiLog is open or in the notification area and not after it exits.
+
+- **Address.** `http://127.0.0.1:8473` by default. The port is configurable. To reach it from other devices, pick one of this PC's network addresses under "Reachable from"; the server then listens on that address as well. Connections are plain HTTP, so only choose a network you trust. Clients must connect by IP address, not by host name.
+- **Keys.** Every request needs an API key, sent as `Authorization: Bearer glg_...`. Create keys in the same settings section; a key is shown once and only its hash is stored. A key is read-only unless "Can make changes" is ticked. Revoke a key to stop it working.
+- **Limits.** 120 requests a minute per key.
+
+### REST
+
+The routes under `/api/v1` use the same paths and field names as the GalactiLog web application's API, so a client written for one works with the other. A field the desktop has no data for is `null`.
+
+| Route | Returns |
+| --- | --- |
+| `GET /targets` | Targets, paged (`page`, `page_size`, `sort_by`, `sort_dir`) |
+| `GET /targets/{id}` | One target with its totals and averages |
+| `GET /targets/{id}/sessions` | The target's nights |
+| `GET /targets/{id}/sessions/{date}` | One night in detail |
+| `GET /targets/{id}/frames` | Light frames, paged |
+| `GET /targets/{id}/export` | Acquisition rows in AstroBin's shape (`sessions` narrows the nights) |
+| `GET /targets/{id}/thumbnail` | A JPEG |
+| `GET /search?q=` | Targets matching a name |
+| `GET /nights` | Imaging nights for `year`, or the last 365 days |
+| `GET /stats`, `GET /guiding` | Library totals and guiding statistics |
+| `GET /mosaics`, `GET /mosaics/{id}` | Mosaics and their panels |
+| `GET /scan/status` | The current or last scan |
+| `POST /scan` | Starts a scan (write key) |
+| `PUT /targets/{id}/notes`, `PUT /targets/{id}/sessions/{date}/notes` | Replaces a note with `{"notes": "..."}` (write key) |
+
+```
+curl -H "Authorization: Bearer glg_..." http://127.0.0.1:8473/api/v1/stats
+```
+
+Errors are `{"detail": "..."}` with the usual status codes. Targets the catalogue has not matched to a known object are not served.
+
+### MCP
+
+The same server offers a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at `/mcp` (Streamable HTTP), so an AI assistant can answer questions about your imaging log. It uses the same keys. "Copy client configuration" in the settings section copies a ready entry; for Claude Code it looks like this:
+
+```json
+{
+  "mcpServers": {
+    "galactilog": {
+      "type": "http",
+      "url": "http://127.0.0.1:8473/mcp",
+      "headers": { "Authorization": "Bearer glg_..." }
+    }
+  }
+}
+```
+
+The assistant gets read-only tools for searching and listing targets, sessions, frames, nights, statistics, guiding, mosaics and scan status. Two further tools, editing notes and starting a scan, exist only when you tick their boxes in the settings section, and then only for a key that can make changes.
 
 ## Telemetry
 
@@ -137,13 +190,14 @@ $env:GALACTILOG_APPDATA = "$env:TEMP\galactilog-dev"
 dotnet run --project src/GalactiLog.App -c Release
 ```
 
-The solution has four source projects and four test projects:
+The solution has five source projects and five test projects:
 
 | Project | Role |
 | --- | --- |
 | `GalactiLog.Core` | FITS and XISF readers, PHD2 parser, metrics, catalogues, resolver, integrations. No UI, no database. |
 | `GalactiLog.Data` | SQLite catalogue through EF Core: entities, migrations, ingest, queries, maintenance. |
 | `GalactiLog.Cli` | The command line commands and their exit codes. |
+| `GalactiLog.Api` | The local HTTP server: the REST routes, the MCP tools, API keys and rate limits. No UI. |
 | `GalactiLog.App` | The Avalonia desktop application: views, view models, tray, updates, host. |
 
 Tests use xunit; the App tests render views with Avalonia.Headless. Warnings are errors and Avalonia bindings are compiled, so a binding path typo fails the build.

@@ -22,7 +22,20 @@ public sealed class ManualScanGate(
 {
     public const string RefusalNotice = "Save or discard your changes before scanning.";
 
+    /// <summary>The same refusal, worded for a caller that is not looking at the window.</summary>
+    public const string RemoteRefusalReason =
+        "GalactiLog has unsaved settings changes. Save or discard them in the app, then try again.";
+
     private readonly Action<Action> _post = post ?? UiPost.Default;
+
+    /// <summary>
+    /// Why a scan asked for from outside the window (the local API) may not start now, or null
+    /// when it may. The same rule <see cref="RunAsync"/> applies to a button, answered to the
+    /// caller instead of posted beside the save bar: nobody pressed anything, so a notice there
+    /// would be about a click the user never made. Safe from any thread, because the pending
+    /// read is one bool.
+    /// </summary>
+    public string? RemoteRefusal => registry.AnyPending ? RemoteRefusalReason : null;
 
     public Task RunAsync(ScanRunOptions? options, CancellationToken token)
     {

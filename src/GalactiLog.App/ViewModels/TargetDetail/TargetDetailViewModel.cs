@@ -91,6 +91,7 @@ public sealed partial class TargetDetailViewModel : ObservableObject, IDisposabl
     // The same half of the settings follow, for the same reason: SettingsStore is a process
     // singleton and this page is transient.
     private readonly Action? _unfollowGeneralChanged;
+    private readonly ApiNotesFeed? _apiNotes;
 
     // The storm rule. GeneralChanged fires on EVERY general save, including each committed
     // keystroke in the PHD2 profiles panel, so a notification arriving while a load is in flight
@@ -286,6 +287,8 @@ public sealed partial class TargetDetailViewModel : ObservableObject, IDisposabl
     /// the target id, its primary name and the checked nights in the ledger's own order. Normally
     /// a lambda that reads the dialog's rows and opens it on <c>ModalHost</c>. Optional and
     /// trailing; null makes the command a no-op.</param>
+    /// <param name="apiNotes">Notes written through the local API. The page follows it for its own
+    /// target and unfollows in <c>Dispose</c>. Optional and trailing; null follows nothing.</param>
     public TargetDetailViewModel(
         string groupKey,
         Func<string, Queries.TargetDetail?> get,
@@ -325,7 +328,8 @@ public sealed partial class TargetDetailViewModel : ObservableObject, IDisposabl
         Action<EventHandler<GeneralSettings>>? subscribeGeneralChanged = null,
         Action<EventHandler<GeneralSettings>>? unsubscribeGeneralChanged = null,
         Func<SurveyTarget, Task>? openSurveyView = null,
-        Func<Guid, string, IReadOnlyList<DateOnly>, Task>? openCreateMosaic = null)
+        Func<Guid, string, IReadOnlyList<DateOnly>, Task>? openCreateMosaic = null,
+        ApiNotesFeed? apiNotes = null)
     {
         GroupKey = groupKey;
         _setObjectType = setObjectType;
@@ -437,6 +441,14 @@ public sealed partial class TargetDetailViewModel : ObservableObject, IDisposabl
         {
             subscribeGeneralChanged(OnGeneralChanged);
             _unfollowGeneralChanged = () => unsubscribeGeneralChanged(OnGeneralChanged);
+        }
+
+        // A note written through the local API reaches an open page here.
+        _apiNotes = apiNotes;
+        if (apiNotes is not null)
+        {
+            apiNotes.TargetNotesWritten += OnApiTargetNotesWritten;
+            apiNotes.SessionNotesWritten += OnApiSessionNotesWritten;
         }
 
         Load();
@@ -1995,6 +2007,61 @@ public sealed partial class TargetDetailViewModel : ObservableObject, IDisposabl
         Load();
     }
 
+    // A note of this target written through the local API. Already on the UI thread
+    // (ApiNotesFeed posts). The page re-reads that one note and nothing else: the API's text
+    // wins, except over typing the user has not saved yet, which AutosaveField keeps.
+    private void OnApiTargetNotesWritten(Guid targetId)
+    {
+        if (_disposed || !IsThisTarget(targetId))
+        {
+            return;
+        }
+
+        if (IsLoading)
+        {
+            // The read in flight may have run before the write. It is not trusted to carry the
+            // note, so the page reloads once it lands, as it does for a derived-data change.
+            _reloadPending = true;
+        }
+
+        var get = _get;
+        var groupKey = GroupKey;
+        PendingNotesRefresh = Notes.RefreshFromStoreAsync(() =>
+        {
+            var detail = get(groupKey);
+            return (detail is not null, detail?.Header.Notes);
+        });
+    }
+
+    private void OnApiSessionNotesWritten(Guid targetId, DateOnly sessionDate)
+    {
+        if (_disposed || !IsThisTarget(targetId))
+        {
+            return;
+        }
+
+        // Every notes box on the page belongs to a card in Sessions: the merged review card owns
+        // none and shows its members'.
+        foreach (var card in Sessions)
+        {
+            if (card.SessionDate == sessionDate)
+            {
+                PendingNotesRefresh = card.RefreshNotesFromStore();
+            }
+        }
+    }
+
+    // The loaded header when there is one; before the first load lands, the group key, which for
+    // a resolved page is the target id in its storage form.
+    private bool IsThisTarget(Guid targetId)
+        => Header is not null
+            ? Header.TargetId == targetId
+            : Guid.TryParse(GroupKey, out var keyed) && keyed == targetId;
+
+    /// <summary>The newest re-read of a note the local API wrote, so a test awaits it instead of
+    /// sleeping.</summary>
+    internal Task PendingNotesRefresh { get; private set; } = Task.CompletedTask;
+
     private void DisposeCards()
     {
         // Before the cards go: a page that still named a disposed card as its selection would
@@ -2324,6 +2391,11 @@ public sealed partial class TargetDetailViewModel : ObservableObject, IDisposabl
         // this page is transient, so a handler left on it pins every page the reader ever opened.
         _unfollowDerivedData?.Invoke();
         _unfollowGeneralChanged?.Invoke();
+        if (_apiNotes is not null)
+        {
+            _apiNotes.TargetNotesWritten -= OnApiTargetNotesWritten;
+            _apiNotes.SessionNotesWritten -= OnApiSessionNotesWritten;
+        }
 
         // Before the lifetime is cancelled: a note typed and immediately navigated away from must
         // not be lost. Bounded, because Dispose runs on the UI thread and a locked database must

@@ -86,6 +86,8 @@ public sealed partial class ExternalToolsTabViewModel : GeneralSettingsTabViewMo
     /// <c>Phd2ReRunHostWiringTests</c> counts (this is a Settings tab, not one of that census's
     /// three pages), so this tab's registration adds no fourth line to that count.</param>
     /// <param name="unsubscribeFilterUnionRefresh">Its pair, called from <c>DisposeCore</c>.</param>
+    /// <param name="localApi">The Local API section's seams, or null, which hides the section:
+    /// what a test that is not about it passes.</param>
     public ExternalToolsTabViewModel(
         Func<GeneralSettings> load,
         Func<Func<GeneralSettings, GeneralSettings>, GeneralSettings> mutateGeneral,
@@ -97,7 +99,8 @@ public sealed partial class ExternalToolsTabViewModel : GeneralSettingsTabViewMo
         Action<EventHandler>? subscribeAliasSourcesChanged = null,
         Action<EventHandler>? unsubscribeAliasSourcesChanged = null,
         Action<EventHandler>? subscribeFilterUnionRefresh = null,
-        Action<EventHandler>? unsubscribeFilterUnionRefresh = null)
+        Action<EventHandler>? unsubscribeFilterUnionRefresh = null,
+        LocalApiPanel? localApi = null)
         : base(load, mutateGeneral, post, logger, subscribeGeneralChanged, unsubscribeGeneralChanged)
     {
         ArgumentNullException.ThrowIfNull(knownFilters);
@@ -116,6 +119,7 @@ public sealed partial class ExternalToolsTabViewModel : GeneralSettingsTabViewMo
         }
 
         BortleText = "";
+        InitializeLocalApi(localApi);
         Load();
     }
 
@@ -124,6 +128,7 @@ public sealed partial class ExternalToolsTabViewModel : GeneralSettingsTabViewMo
     {
         _unfollowAliasSources?.Invoke();
         _unfollowDerivedData?.Invoke();
+        DisposeLocalApi();
     }
 
     /// <summary>Spec amendment 4c's filter id map, one row per name in the known-filters union. A
@@ -155,6 +160,8 @@ public sealed partial class ExternalToolsTabViewModel : GeneralSettingsTabViewMo
 
         RebuildInstances(NinaInstances, IntegrationSettings.ReadInstances(general.NinaInstancesDocument), isNina: true);
         RebuildInstances(StellariumInstances, IntegrationSettings.ReadInstances(general.StellariumInstancesDocument), isNina: false);
+
+        ApplyLocalApi(general);
     }
 
     /// <summary>Rebuilds <see cref="FilterIdRows"/> from the current known-filters union.
