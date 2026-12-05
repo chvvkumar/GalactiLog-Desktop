@@ -881,8 +881,17 @@ public sealed class SessionDetailQuery(
         List<GradedFrame> graded,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, MetricBaseline>> sessionBaselines,
         string? modalSource)
+        => BuildGrading(graded, sessionBaselines, modalSource, rigBaselines.Current);
+
+    /// <summary>The grading itself, over rig baselines the caller already holds, so
+    /// <see cref="TargetGradeQuery"/> grades a night by exactly this code and reads the rig cache
+    /// once per call rather than once per night.</summary>
+    internal static FrameGrading[] BuildGrading(
+        IReadOnlyList<GradedFrame> graded,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, MetricBaseline>> sessionBaselines,
+        string? modalSource,
+        RigBaselines rig)
     {
-        var rig = rigBaselines.Current;
         var rigComparable = string.Equals(modalSource, rig.EccentricitySource, StringComparison.Ordinal);
         var grading = new FrameGrading[graded.Count];
 

@@ -8,6 +8,7 @@ namespace GalactiLog.Api.Tests;
 // backend/app/schemas/v1.py. They are the public contract: a property renamed in a V1 record
 // renames a JSON field, and this is the test that says so. The expected lists are the web's
 // field names in the web's order, copied by hand; they are not derived from the records.
+// The few desktop additions are marked where they are appended.
 public class V1ContractTests
 {
     public static TheoryData<Type, string> Models => new()
@@ -22,7 +23,9 @@ public class V1ContractTests
             "avg_detected_stars catalog_description catalog_notes notes" +
 
             // A desktop addition the web does not have.
-            " rig_totals"
+            " rig_totals" +
+            // Desktop additions, deliberate: the usable integration by the app's frame grade.
+            " usable_integration_seconds usable_frames usable_filter_totals usable_filter_frames"
         },
 
         // Desktop additions with no web counterpart: the per-rig split of a target's totals and
@@ -45,7 +48,9 @@ public class V1ContractTests
             "guiding_rms_source adu_mean adu_median adu_stdev sky_quality gain sensor_temp focuser_position focuser_temp " +
             "altitude_deg airmass ambient_temp humidity cloud_cover " +
             // The desktop's own additions, not in the web's Frame: the frame's pointing.
-            "ra_deg dec_deg rotator_position pier_side"
+            "ra_deg dec_deg rotator_position pier_side" +
+            // Desktop additions, deliberate: the grade the app's frame table shows.
+            " grade_band grade_score"
         },
         { typeof(V1FramePage), "items page page_size total" },
         { typeof(V1SearchHit), "id name other_names match score" },
