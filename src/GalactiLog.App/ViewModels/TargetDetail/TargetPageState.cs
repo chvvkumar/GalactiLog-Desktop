@@ -119,17 +119,13 @@ public sealed partial class TargetPageState : ObservableObject
     public void SetLanesHeight(string layoutKey, double? value) => SetLayout(layoutKey, state => state with { LanesHeight = value });
 
     /// <summary>Spec 5.8.2's "a stored value outside a key's listed set reads as that key's
-    /// default rather than throwing". Only <c>rig</c>, ordinal and case insensitive, is
-    /// <see cref="GradingBaseline.Rig"/>; everything else, junk included, is the default.</summary>
-    public static GradingBaseline ParseBaseline(string? stored)
-        => string.Equals(stored, "rig", StringComparison.OrdinalIgnoreCase)
-            ? GradingBaseline.Rig
-            : GradingBaseline.Session;
+    /// default rather than throwing": <see cref="GradingBaselineText.Parse"/>, which the local
+    /// API reads the same key with.</summary>
+    public static GradingBaseline ParseBaseline(string? stored) => GradingBaselineText.Parse(stored);
 
     /// <summary>The stored form of <paramref name="baseline"/>, the lower-case literal spec
     /// 5.8.2's table lists.</summary>
-    public static string BaselineToStored(GradingBaseline baseline)
-        => baseline == GradingBaseline.Rig ? "rig" : "session";
+    public static string BaselineToStored(GradingBaseline baseline) => GradingBaselineText.ToStored(baseline);
 
     /// <summary>Spec 12.4's "Compare to" baseline, <c>grading_baseline</c>. The session's own
     /// frames on a fresh profile. Page wide, so switching nights keeps it.</summary>

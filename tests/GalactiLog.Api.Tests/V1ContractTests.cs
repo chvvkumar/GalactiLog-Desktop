@@ -8,6 +8,7 @@ namespace GalactiLog.Api.Tests;
 // backend/app/schemas/v1.py. They are the public contract: a property renamed in a V1 record
 // renames a JSON field, and this is the test that says so. The expected lists are the web's
 // field names in the web's order, copied by hand; they are not derived from the records.
+// The few desktop additions are marked where they are appended.
 public class V1ContractTests
 {
     public static TheoryData<Type, string> Models => new()
@@ -19,7 +20,10 @@ public class V1ContractTests
             typeof(V1TargetDetail),
             TargetSummary + " constellation v_mag surface_brightness distance_pc size_major size_minor position_angle " +
             "session_count filters_used avg_hfr avg_hfr_arcsec avg_fwhm_arcsec avg_eccentricity avg_guiding_rms_arcsec " +
-            "avg_detected_stars catalog_description catalog_notes notes"
+            "avg_detected_stars catalog_description catalog_notes notes" +
+
+            // Desktop additions, deliberate: the usable integration by the app's frame grade.
+            " usable_integration_seconds usable_frames usable_filter_totals usable_filter_frames"
         },
         { typeof(V1SessionSummary), "date frames integration_seconds filters equipment" },
         { typeof(V1SessionFilter), "filter frames integration_seconds exposure_seconds median_hfr median_eccentricity" },
@@ -34,7 +38,10 @@ public class V1ContractTests
             "id capture_time session_date filter exposure_seconds telescope camera hfr hfr_stdev fwhm_arcsec eccentricity " +
             "eccentricity_source star_count guiding_rms_arcsec guiding_rms_ra_arcsec guiding_rms_dec_arcsec " +
             "guiding_rms_source adu_mean adu_median adu_stdev sky_quality gain sensor_temp focuser_position focuser_temp " +
-            "altitude_deg airmass ambient_temp humidity cloud_cover"
+            "altitude_deg airmass ambient_temp humidity cloud_cover" +
+
+            // Desktop additions, deliberate: the grade the app's frame table shows.
+            " grade_band grade_score"
         },
         { typeof(V1FramePage), "items page page_size total" },
         { typeof(V1SearchHit), "id name other_names match score" },

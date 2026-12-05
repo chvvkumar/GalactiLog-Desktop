@@ -87,7 +87,12 @@ public static class TargetReadTools
         "constellation, magnitude, size, totals (integration in seconds, frames, nights, seconds " +
         "per filter), average quality over all its frames (HFR in pixels, FWHM and guiding RMS " +
         "in arcseconds, eccentricity, star count), the catalogue's description and the user's own " +
-        "notes.")]
+        "notes. It also gives the usable integration by the application's own frame grade (the " +
+        "grade_band list_frames shows): usable_integration_seconds and usable_frames in total, and " +
+        "usable_filter_totals (seconds) and usable_filter_frames per filter, keyed as filter_totals " +
+        "is. A frame is usable unless its grade is reject; a frame the application could not grade " +
+        "counts as usable. total_integration_seconds, total_frames and filter_totals stay the raw " +
+        "figures over every frame.")]
     public static Task<V1TargetDetail> GetTarget(
         ITargetsApi targets,
         [Description(TargetIdText)] string target_id,
@@ -133,7 +138,12 @@ public static class TargetReadTools
         "one page at a time. Each frame has its capture time, night (session_date), filter, " +
         "exposure in seconds, equipment and measurements: HFR in pixels, FWHM and guiding RMS in " +
         "arcseconds, eccentricity, star count, ADU statistics, gain, temperatures in °C, " +
-        "altitude in degrees and airmass. Frames are large; prefer get_session or get_target " +
+        "altitude in degrees and airmass. Each frame also carries the grade the application's " +
+        "frame table shows the user: grade_score, 0 to 100 with higher better, and grade_band, " +
+        "one of better, neutral, watch or reject. Both are null when the frame could not be " +
+        "graded (its night has too few comparable frames, or it lacks the measurements). Use this " +
+        "grade rather than your own HFR, star count or RMS cut-offs. " +
+        "Frames are large; prefer get_session or get_target " +
         "when a night's or a target's medians answer the question. The answer's total counts " +
         "every frame and next_page is the page to ask for next, or null on the last page.")]
     public static async Task<McpPage<V1Frame>> ListFrames(

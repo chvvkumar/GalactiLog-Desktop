@@ -47,6 +47,23 @@ public sealed record V1TargetDetail : V1TargetSummary
     public string? CatalogDescription { get; init; }
     public string? CatalogNotes { get; init; }
     public string? Notes { get; init; }
+
+    // Desktop additions, not in the web's v1: the integration the app's frame grade keeps. A
+    // frame counts unless its row score falls in the reject band, so an ungraded frame counts.
+
+    /// <summary>Seconds of every frame not graded reject.</summary>
+    public double? UsableIntegrationSeconds { get; init; }
+
+    /// <summary>The count of frames not graded reject.</summary>
+    public int? UsableFrames { get; init; }
+
+    /// <summary>Seconds of frames not graded reject per filter, keyed as
+    /// <see cref="V1TargetSummary.FilterTotals"/> is.</summary>
+    public IReadOnlyDictionary<string, double>? UsableFilterTotals { get; init; }
+
+    /// <summary>The count of frames not graded reject per filter, keyed as
+    /// <see cref="V1TargetSummary.FilterTotals"/> is.</summary>
+    public IReadOnlyDictionary<string, int>? UsableFilterFrames { get; init; }
 }
 
 public sealed record V1SessionSummary
@@ -134,6 +151,16 @@ public sealed record V1Frame
     public double? AmbientTemp { get; init; }
     public double? Humidity { get; init; }
     public double? CloudCover { get; init; }
+
+    // Desktop additions, not in the web's v1: the grade the app's frame table shows.
+
+    /// <summary>The band of <see cref="GradeScore"/>: <c>better</c>, <c>neutral</c>,
+    /// <c>watch</c> or <c>reject</c>; null when the frame is ungraded.</summary>
+    public string? GradeBand { get; init; }
+
+    /// <summary>The row score, 0 to 100, higher is better; null when the frame is
+    /// ungraded.</summary>
+    public double? GradeScore { get; init; }
 }
 
 public sealed record V1FramePage

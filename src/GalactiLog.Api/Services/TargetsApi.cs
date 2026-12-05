@@ -2,6 +2,8 @@ using GalactiLog.Api.Ports;
 using GalactiLog.Api.Services.Targets;
 using GalactiLog.Api.V1;
 using GalactiLog.Core.Integrations;
+using GalactiLog.Core.Metrics;
+using GalactiLog.Core.Settings;
 using GalactiLog.Data;
 using GalactiLog.Data.Queries;
 using Microsoft.Extensions.Logging;
@@ -25,6 +27,7 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
     private readonly AliasMapCache _aliases;
     private readonly TargetApiQuery _targets;
     private readonly TargetDetailQuery _detail;
+    private readonly TargetGradeQuery _grades;
 
     public TargetsApi(
         DatabaseConnectionString database,
@@ -41,6 +44,10 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
         _aliases = new AliasMapCache(settings);
         _targets = new TargetApiQuery(database, _aliases);
         _detail = new TargetDetailQuery(database, _aliases, () => settings.GetGeneral().Phd2ProfileMap);
+
+        // The frame grade of the Target detail page. The rig baselines are this server's own cache
+        // for the same reason the alias map is; a scan is picked up when its five minute TTL runs out.
+        _grades = new TargetGradeQuery(database, _aliases, new RigBaselinesCache(database, _aliases));
     }
 
     public void Dispose() => _aliases.Dispose();
@@ -72,6 +79,7 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
         var (target, detail) = RequireDetail(targetId);
         var header = detail.Header;
         var totals = detail.Totals;
+        var usable = Usable(targetId, totals.IntegrationSecondsByFilter);
 
         return Task.FromResult(new V1TargetDetail
         {
@@ -111,6 +119,10 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
             CatalogDescription = header.SacDescription,
             CatalogNotes = header.SacNotes,
             Notes = header.Notes,
+            UsableIntegrationSeconds = V1Values.FiniteOrZero(usable.Seconds),
+            UsableFrames = usable.Frames,
+            UsableFilterTotals = FilterTotals(usable.SecondsByFilter),
+            UsableFilterFrames = usable.FramesByFilter,
         });
     }
 
@@ -157,6 +169,12 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
         var map = _aliases.Current;
         var frames = _targets.Frames(targetId, page, pageSize);
 
+        // The page's nights, each graded over all its frames: the baselines are the night's.
+        var (baseline, axes) = GradeSettings();
+        var grades = _grades
+            .Grade(targetId, baseline, axes, frames.Frames.Select(frame => frame.SessionDate).OfType<DateOnly>().ToHashSet())
+            .ToDictionary(verdict => verdict.ImageId);
+
         return Task.FromResult(new V1FramePage
         {
             Items =
@@ -196,6 +214,8 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
                     AmbientTemp = V1Values.Finite(frame.AmbientTemp),
                     Humidity = V1Values.Finite(frame.Humidity),
                     CloudCover = V1Values.Finite(frame.CloudCover),
+                    GradeBand = BandText(grades.GetValueOrDefault(frame.Id)?.Band),
+                    GradeScore = Score(grades.GetValueOrDefault(frame.Id)?.RowScore),
                 }),
             ],
             Page = page,
@@ -307,4 +327,62 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
 
     private static Dictionary<string, double> FilterTotals(IReadOnlyDictionary<string, double> seconds)
         => seconds.ToDictionary(pair => pair.Key, pair => V1Values.FiniteOrZero(pair.Value), StringComparer.Ordinal);
+
+    // ---- the frame grade ---------------------------------------------------------------
+
+    // The Target detail page's grade settings, read as the page reads them: the "Compare to"
+    // baseline (session unless the user chose rig) and the default grade axes (all three unless
+    // the user chose fewer). A night's own stored axes override the default inside the query.
+    private (GradingBaseline Baseline, GradeAxes Axes) GradeSettings()
+    {
+        var page = _settings.GetDisplay().TargetPage;
+        return (GradingBaselineText.Parse(page.GradingBaseline), GradeAxesText.Parse(page.GradeAxes) ?? GradeAxes.All);
+    }
+
+    // Every frame whose verdict is not reject, ungraded frames included, in total and per filter.
+    // The per-filter keys are the raw totals' own keys, every one of them present, so a client can
+    // set usable beside raw filter by filter; a frame with no filter is in the total only, as in
+    // the raw totals.
+    private (double Seconds, int Frames, Dictionary<string, double> SecondsByFilter, Dictionary<string, int> FramesByFilter)
+        Usable(Guid targetId, IReadOnlyDictionary<string, double> rawByFilter)
+    {
+        var (baseline, axes) = GradeSettings();
+        var keys = rawByFilter.Keys.ToDictionary(key => key, StringComparer.OrdinalIgnoreCase);
+        var seconds = rawByFilter.Keys.ToDictionary(key => key, _ => 0d, StringComparer.Ordinal);
+        var counts = rawByFilter.Keys.ToDictionary(key => key, _ => 0, StringComparer.Ordinal);
+        var total = 0d;
+        var frames = 0;
+
+        foreach (var verdict in _grades.Grade(targetId, baseline, axes))
+        {
+            if (verdict.Band == QualityBand.Reject)
+            {
+                continue;
+            }
+
+            total += verdict.ExposureSeconds;
+            frames++;
+            if (verdict.FilterUsed is { } filter && keys.TryGetValue(filter, out var key))
+            {
+                seconds[key] += verdict.ExposureSeconds;
+                counts[key]++;
+            }
+        }
+
+        return (total, frames, seconds, counts);
+    }
+
+    private static string? BandText(QualityBand? band) => band switch
+    {
+        QualityBand.Better => "better",
+        QualityBand.Neutral => "neutral",
+        QualityBand.Watch => "watch",
+        QualityBand.Reject => "reject",
+        _ => null,
+    };
+
+    // The score on the scale the frame table prints: its formula can land a hair outside 0 to 100
+    // at the clamp (50 - 16.7 x 3 is -0.1), and the band was already taken from the exact value.
+    private static double? Score(double? score)
+        => V1Values.Finite(score) is { } value ? Math.Clamp(value, 0d, 100d) : null;
 }
