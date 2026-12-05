@@ -14,7 +14,7 @@ public class V1ContractTests
     {
         { typeof(V1Position), "ra dec" },
         { typeof(V1TargetSummary), TargetSummary },
-        { typeof(V1TargetPage), "items page page_size total" },
+        { typeof(V1TargetPage), "items page page_size total totals_scope" },
         {
             typeof(V1TargetDetail),
             TargetSummary + " constellation v_mag surface_brightness distance_pc size_major size_minor position_angle " +
@@ -34,7 +34,9 @@ public class V1ContractTests
             "id capture_time session_date filter exposure_seconds telescope camera hfr hfr_stdev fwhm_arcsec eccentricity " +
             "eccentricity_source star_count guiding_rms_arcsec guiding_rms_ra_arcsec guiding_rms_dec_arcsec " +
             "guiding_rms_source adu_mean adu_median adu_stdev sky_quality gain sensor_temp focuser_position focuser_temp " +
-            "altitude_deg airmass ambient_temp humidity cloud_cover"
+            "altitude_deg airmass ambient_temp humidity cloud_cover " +
+            // The desktop's own additions, not in the web's Frame: the frame's pointing.
+            "ra_deg dec_deg rotator_position pier_side"
         },
         { typeof(V1FramePage), "items page page_size total" },
         { typeof(V1SearchHit), "id name other_names match score" },

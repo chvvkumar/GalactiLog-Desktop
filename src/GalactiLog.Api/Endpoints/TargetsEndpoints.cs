@@ -24,7 +24,11 @@ internal static class TargetsEndpoints
             };
             var descending = V1Params.Choice(request, "sort_dir", "desc", "asc", "desc") == "desc";
 
-            return V1Params.Json(await targets.ListAsync(new TargetListQuery(page, pageSize, sortBy, descending), ct));
+            // The web's date_from / date_to. Like the web, a window whose ends are crossed is not
+            // refused; it selects no frame and so lists no target.
+            var nights = new NightRange(OptionalNight(request, "date_from"), OptionalNight(request, "date_to"));
+
+            return V1Params.Json(await targets.ListAsync(new TargetListQuery(page, pageSize, sortBy, descending, nights), ct));
         });
 
         v1.MapGet("/targets/{targetId}", async (string targetId, ITargetsApi targets, CancellationToken ct)
@@ -41,7 +45,7 @@ internal static class TargetsEndpoints
             var id = V1Params.Id(targetId);
             var page = V1Params.Int(request, "page", 1, min: 1);
             var pageSize = V1Params.Int(request, "page_size", ApiLimits.DefaultFramePageSize, min: 1, max: ApiLimits.MaxFramePageSize);
-            return V1Params.Json(await targets.ListFramesAsync(id, page, pageSize, ct));
+            return V1Params.Json(await targets.ListFramesAsync(id, page, pageSize, NightRange.All, ct));
         });
 
         v1.MapGet("/targets/{targetId}/export", async (string targetId, HttpRequest request, ITargetsApi targets, CancellationToken ct)
@@ -59,6 +63,21 @@ internal static class TargetsEndpoints
             var limit = V1Params.Int(request, "limit", ApiLimits.DefaultSearchLimit, min: 1, max: ApiLimits.MaxSearchLimit);
             return V1Params.Json(await targets.SearchAsync(q, limit, ct));
         });
+    }
+
+    // An optional night parameter. Absent or empty is no bound, as the web's `if date_from:`
+    // reads it; anything else that is not a calendar date is the web's 400.
+    private static DateOnly? OptionalNight(HttpRequest request, string name)
+    {
+        var raw = V1Params.OptionalString(request, name);
+        if (string.IsNullOrEmpty(raw))
+        {
+            return null;
+        }
+
+        return V1Params.TryDate(raw, out var night)
+            ? night
+            : throw ApiException.BadRequest($"{name} must be YYYY-MM-DD");
     }
 
     // ?sessions=2026-03-01,2026-03-02 selects nights; absent or empty selects all of them. The
