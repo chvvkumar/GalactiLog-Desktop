@@ -106,3 +106,14 @@ public sealed record TargetApiSearchHit(
     IReadOnlyList<string> Aliases,
     string? MatchedOn,
     double Score);
+
+/// <summary>A target's LIGHT frames on one (telescope, camera, filter) combination. The three
+/// names are canonical, folded through the alias map; null where the frames record none.</summary>
+/// <param name="IntegrationSeconds">The sum of the frames' exposure times, a missing exposure
+/// counting as zero, as the target's totals count it.</param>
+public sealed record TargetApiRigTotal(
+    string? Telescope,
+    string? Camera,
+    string? Filter,
+    double IntegrationSeconds,
+    int FrameCount);

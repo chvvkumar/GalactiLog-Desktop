@@ -87,7 +87,9 @@ public static class TargetReadTools
         "constellation, magnitude, size, totals (integration in seconds, frames, nights, seconds " +
         "per filter), average quality over all its frames (HFR in pixels, FWHM and guiding RMS " +
         "in arcseconds, eccentricity, star count), the catalogue's description and the user's own " +
-        "notes.")]
+        "notes. The totals mix every rig; rig_totals splits them by telescope, camera and filter " +
+        "(integration in seconds and frame count for each combination, null where a frame " +
+        "records no name), and its entries sum to the totals.")]
     public static Task<V1TargetDetail> GetTarget(
         ITargetsApi targets,
         [Description(TargetIdText)] string target_id,
@@ -134,18 +136,33 @@ public static class TargetReadTools
         "exposure in seconds, equipment and measurements: HFR in pixels, FWHM and guiding RMS in " +
         "arcseconds, eccentricity, star count, ADU statistics, gain, temperatures in °C, " +
         "altitude in degrees and airmass. Frames are large; prefer get_session or get_target " +
-        "when a night's or a target's medians answer the question. The answer's total counts " +
-        "every frame and next_page is the page to ask for next, or null on the last page.")]
+        "when a night's or a target's medians answer the question. Pass telescope or camera to " +
+        "keep one rig's frames only; a frame's own telescope and camera are the names its file " +
+        "recorded, which may be an alias of the name passed. The answer's total counts every " +
+        "frame kept and next_page is the page to ask for next, or null on the last page.")]
     public static async Task<McpPage<V1Frame>> ListFrames(
         ITargetsApi targets,
         [Description(TargetIdText)] string target_id,
         [Description("The page to return, from 1.")] [Range(1, int.MaxValue)] int page = 1,
         [Description("Frames per page, 1 to 100.")] [Range(1, McpLimits.MaxFramePageSize)] int page_size = McpLimits.DefaultFramePageSize,
+        [Description(
+            "Only frames taken with this telescope: its name as get_target's rig_totals and " +
+            "equipment give it, matched exactly but ignoring case (an alias the user set up " +
+            "counts as its name). Omit for every telescope.")] string? telescope = null,
+        [Description(
+            "Only frames taken with this camera: its name as get_target's rig_totals and " +
+            "equipment give it, matched exactly but ignoring case (an alias the user set up " +
+            "counts as its name). Omit for every camera.")] string? camera = null,
         CancellationToken ct = default)
     {
         var id = McpArgs.TargetId(target_id);
-        var result = await targets.ListFramesAsync(
-            id, McpArgs.Page(page), McpArgs.PageSize(page_size, McpLimits.MaxFramePageSize), ct);
+        var number = McpArgs.Page(page);
+        var size = McpArgs.PageSize(page_size, McpLimits.MaxFramePageSize);
+
+        // Without a rig the call is the REST route's own, unchanged.
+        var result = string.IsNullOrWhiteSpace(telescope) && string.IsNullOrWhiteSpace(camera)
+            ? await targets.ListFramesAsync(id, number, size, ct)
+            : await targets.ListFramesAsync(id, number, size, new FrameRigFilter(telescope, camera), ct);
         return new McpPage<V1Frame>
         {
             Items = result.Items,

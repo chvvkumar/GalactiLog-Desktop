@@ -47,6 +47,23 @@ public sealed record V1TargetDetail : V1TargetSummary
     public string? CatalogDescription { get; init; }
     public string? CatalogNotes { get; init; }
     public string? Notes { get; init; }
+
+    /// <summary>A desktop addition the web does not have: the integration split by canonical
+    /// telescope, camera and filter, so one rig's totals can be told from another's. The
+    /// entries' seconds and frames sum to the target's totals.</summary>
+    public IReadOnlyList<V1RigTotal>? RigTotals { get; init; }
+}
+
+/// <summary>A target's light frames on one telescope, camera and filter. Each name is the
+/// canonical one, as the target's equipment and filter totals name it, or null where the frames
+/// record none.</summary>
+public sealed record V1RigTotal
+{
+    public string? Telescope { get; init; }
+    public string? Camera { get; init; }
+    public string? Filter { get; init; }
+    public required double IntegrationSeconds { get; init; }
+    public required int Frames { get; init; }
 }
 
 public sealed record V1SessionSummary

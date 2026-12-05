@@ -128,6 +128,21 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
     /// <param name="page">1-based; clamped to at least 1.</param>
     /// <param name="pageSize">Clamped to at least 1.</param>
     public TargetApiFramePage Frames(Guid targetId, int page, int pageSize)
+        => Frames(targetId, page, pageSize, telescope: null, camera: null);
+
+    /// <summary>One page of a target's LIGHT frames in capture order, kept to one telescope, one
+    /// camera, or both. <see cref="TargetApiFramePage.Total"/> counts the frames that match.</summary>
+    /// <remarks>
+    /// A name matches a frame when the two fold to the same canonical name through the alias map,
+    /// compared without regard to case, so either the canonical name or any of its aliases selects
+    /// every frame stored under any of its spellings. The fold happens here, over the target's
+    /// distinct stored spellings, and the statement is then restricted to the spellings that
+    /// matched, so paging stays in SQL. A frame with no telescope (or camera) recorded never
+    /// matches a telescope (or camera) restriction.
+    /// </remarks>
+    /// <param name="telescope">The telescope to keep, or null or blank for every one.</param>
+    /// <param name="camera">The camera to keep, or null or blank for every one.</param>
+    public TargetApiFramePage Frames(Guid targetId, int page, int pageSize, string? telescope, string? camera)
     {
         page = Math.Max(1, page);
         pageSize = Math.Max(1, pageSize);
@@ -135,6 +150,17 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
         using var context = Open(out var connection);
         var parameters = new SqlParameters();
         var scope = $"i.{SqlFragments.LightFrameOnly} AND i.resolved_target_id = {parameters.Add(targetId)}";
+
+        if (!string.IsNullOrWhiteSpace(telescope) || !string.IsNullOrWhiteSpace(camera))
+        {
+            var rig = RigClause(connection, targetId, telescope, camera, parameters);
+            if (rig is null)
+            {
+                return new TargetApiFramePage([], 0);
+            }
+
+            scope += rig;
+        }
 
         using var command = connection.CreateCommand();
         command.CommandText =
@@ -154,6 +180,136 @@ public sealed class TargetApiQuery(DatabaseConnectionString connectionString, Al
 
         reader.NextResult();
         return new TargetApiFramePage(ReadFrames(reader), total);
+    }
+
+    /// <summary>A target's LIGHT frames per canonical (telescope, camera, filter), the most
+    /// integration first, ties by telescope, camera and filter with the unnamed last. The rows
+    /// cover every frame the target's totals count, so their seconds and frames sum to those
+    /// totals; a frame that records no telescope, camera or filter is in a row with that name
+    /// null.</summary>
+    public IReadOnlyList<TargetApiRigTotal> RigTotals(Guid targetId)
+    {
+        var map = aliases.Current;
+
+        using var context = Open(out var connection);
+        var parameters = new SqlParameters();
+
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            $"""
+            SELECT i.telescope, i.camera, i.filter_used, sum(coalesce(i.exposure_time, 0)), count(*)
+            FROM images i
+            WHERE i.{SqlFragments.LightFrameOnly} AND i.resolved_target_id = {parameters.Add(targetId)}
+            GROUP BY i.telescope, i.camera, i.filter_used;
+            """;
+        parameters.ApplyTo(command);
+
+        // Stored spellings that fold to one canonical name sum into one row.
+        var rows = new Dictionary<(string?, string?, string?), (double Seconds, int Frames)>(RigKeyComparer.Instance);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var key = (
+                map.CanonicalTelescope(SqlReaders.ReadText(reader, 0)),
+                map.CanonicalCamera(SqlReaders.ReadText(reader, 1)),
+                map.CanonicalFilter(SqlReaders.ReadText(reader, 2)));
+            var (seconds, frames) = rows.GetValueOrDefault(key);
+            rows[key] = (seconds + SqlReaders.ReadDouble(reader, 3), frames + SqlReaders.ReadInt(reader, 4));
+        }
+
+        return
+        [
+            .. rows
+                .Select(row => new TargetApiRigTotal(row.Key.Item1, row.Key.Item2, row.Key.Item3, row.Value.Seconds, row.Value.Frames))
+                .OrderByDescending(row => row.IntegrationSeconds)
+                .ThenBy(row => row.Telescope is null)
+                .ThenBy(row => row.Telescope, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(row => row.Camera is null)
+                .ThenBy(row => row.Camera, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(row => row.Filter is null)
+                .ThenBy(row => row.Filter, StringComparer.OrdinalIgnoreCase),
+        ];
+    }
+
+    // The WHERE fragment that keeps a target's frames to the stored spellings of one canonical
+    // telescope and camera, with each spelling a bound parameter; null when no frame of the
+    // target matches, which the caller answers as an empty page without a second statement.
+    private string? RigClause(
+        SqliteConnection connection, Guid targetId, string? telescope, string? camera, SqlParameters parameters)
+    {
+        var map = aliases.Current;
+        var wantTelescope = Fold(map.CanonicalTelescope, telescope);
+        var wantCamera = Fold(map.CanonicalCamera, camera);
+
+        var telescopes = new HashSet<string>(StringComparer.Ordinal);
+        var cameras = new HashSet<string>(StringComparer.Ordinal);
+        var lookup = new SqlParameters();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                $"""
+                SELECT DISTINCT i.telescope, i.camera
+                FROM images i
+                WHERE i.{SqlFragments.LightFrameOnly} AND i.resolved_target_id = {lookup.Add(targetId)};
+                """;
+            lookup.ApplyTo(command);
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (wantTelescope is not null && SqlReaders.ReadText(reader, 0) is { } rawTelescope
+                    && string.Equals(map.CanonicalTelescope(rawTelescope), wantTelescope, StringComparison.OrdinalIgnoreCase))
+                {
+                    telescopes.Add(rawTelescope);
+                }
+
+                if (wantCamera is not null && SqlReaders.ReadText(reader, 1) is { } rawCamera
+                    && string.Equals(map.CanonicalCamera(rawCamera), wantCamera, StringComparison.OrdinalIgnoreCase))
+                {
+                    cameras.Add(rawCamera);
+                }
+            }
+        }
+
+        if ((wantTelescope is not null && telescopes.Count == 0) || (wantCamera is not null && cameras.Count == 0))
+        {
+            return null;
+        }
+
+        var clause = "";
+        if (wantTelescope is not null)
+        {
+            clause += $" AND i.telescope IN ({string.Join(", ", telescopes.Select(name => parameters.Add(name)))})";
+        }
+
+        if (wantCamera is not null)
+        {
+            clause += $" AND i.camera IN ({string.Join(", ", cameras.Select(name => parameters.Add(name)))})";
+        }
+
+        return clause;
+    }
+
+    // A caller's name folded to its canonical form, so an alias selects what its canonical name
+    // does; null for a blank name, which restricts nothing.
+    private static string? Fold(Func<string?, string?> canonical, string? name)
+        => string.IsNullOrWhiteSpace(name) ? null : canonical(name.Trim()) ?? name.Trim();
+
+    // Canonical names compare without regard to case, as the alias map compares them.
+    private sealed class RigKeyComparer : IEqualityComparer<(string?, string?, string?)>
+    {
+        public static readonly RigKeyComparer Instance = new();
+
+        public bool Equals((string?, string?, string?) x, (string?, string?, string?) y)
+            => StringComparer.OrdinalIgnoreCase.Equals(x.Item1, y.Item1)
+                && StringComparer.OrdinalIgnoreCase.Equals(x.Item2, y.Item2)
+                && StringComparer.OrdinalIgnoreCase.Equals(x.Item3, y.Item3);
+
+        public int GetHashCode((string?, string?, string?) key)
+            => HashCode.Combine(
+                key.Item1 is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Item1),
+                key.Item2 is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Item2),
+                key.Item3 is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Item3));
     }
 
     /// <summary>Every LIGHT frame of a target in capture order, for the export, which groups all

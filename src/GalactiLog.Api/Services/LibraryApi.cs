@@ -42,6 +42,7 @@ public sealed class LibraryApi : ILibraryApi, IDisposable
     private readonly GuidingStatsQuery _guiding;
     private readonly MosaicQueries _mosaics;
     private readonly MosaicPointingQuery _pointing;
+    private readonly NightRigQuery _nightRigs;
 
     public LibraryApi(DatabaseConnectionString database, SettingsStore settings, TimeProvider time)
     {
@@ -52,6 +53,7 @@ public sealed class LibraryApi : ILibraryApi, IDisposable
         _stats = new StatsQuery(database, _aliases, _guiding);
         _mosaics = new MosaicQueries(database, _aliases);
         _pointing = new MosaicPointingQuery(database);
+        _nightRigs = new NightRigQuery(database, _aliases);
     }
 
     public void Dispose() => _aliases.Dispose();
@@ -99,6 +101,40 @@ public sealed class LibraryApi : ILibraryApi, IDisposable
             Targets = night.TargetCount,
             Frames = night.FrameCount,
         })];
+
+    public Task<IReadOnlyDictionary<string, IReadOnlyList<V1NightRig>>> ListNightRigsAsync(
+        IReadOnlyCollection<DateOnly> nights, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        // In date order, so the keys are written in the order the nights are.
+        var byNight = new Dictionary<string, IReadOnlyList<V1NightRig>>(StringComparer.Ordinal);
+        foreach (var night in _nightRigs.Read(nights).GroupBy(rig => rig.Night))
+        {
+            byNight[night.Key.ToString(DateFormat, CultureInfo.InvariantCulture)] =
+            [
+                .. night.Select(rig => new V1NightRig
+                {
+                    Telescope = rig.Telescope,
+                    Camera = rig.Camera,
+                    IntegrationSeconds = Finite.OrZero(rig.IntegrationSeconds),
+                    Frames = rig.FrameCount,
+                    Targets =
+                    [
+                        .. rig.Targets.Select(target => new V1NightRigTarget
+                        {
+                            TargetId = target.TargetId?.ToString("D"),
+                            Name = target.Name,
+                            IntegrationSeconds = Finite.OrZero(target.IntegrationSeconds),
+                            Frames = target.FrameCount,
+                        }),
+                    ],
+                }),
+            ];
+        }
+
+        return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<V1NightRig>>>(byNight);
+    }
 
     public Task<V1StatsOverview> GetStatsAsync(CancellationToken ct)
     {

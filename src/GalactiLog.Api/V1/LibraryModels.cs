@@ -8,6 +8,27 @@ public sealed record V1Night
     public required int Frames { get; init; }
 }
 
+/// <summary>A desktop addition the web does not have: what one rig captured on one night. The
+/// telescope and camera are canonical names, or null where the frames record none.</summary>
+public sealed record V1NightRig
+{
+    public string? Telescope { get; init; }
+    public string? Camera { get; init; }
+    public required double IntegrationSeconds { get; init; }
+    public required int Frames { get; init; }
+    public IReadOnlyList<V1NightRigTarget> Targets { get; init; } = [];
+}
+
+/// <summary>One target's share of a <see cref="V1NightRig"/>. <c>target_id</c> is null for frames
+/// whose object name matched no target; <c>name</c> is then that object name.</summary>
+public sealed record V1NightRigTarget
+{
+    public string? TargetId { get; init; }
+    public required string Name { get; init; }
+    public required double IntegrationSeconds { get; init; }
+    public required int Frames { get; init; }
+}
+
 public sealed record V1StatsTotals
 {
     public required int Targets { get; init; }

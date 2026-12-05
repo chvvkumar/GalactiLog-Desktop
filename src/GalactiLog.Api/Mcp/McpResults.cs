@@ -48,6 +48,10 @@ public sealed record McpNightPage : McpPage<V1Night>
 {
     public required double MatchedIntegrationSeconds { get; init; }
     public required int MatchedFrames { get; init; }
+
+    /// <summary>What each rig captured on each night of this page, keyed by the night's date;
+    /// null unless the call asked for it with <c>include_rigs</c>.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<V1NightRig>>? RigsByNight { get; init; }
 }
 
 public sealed record McpSearchResult

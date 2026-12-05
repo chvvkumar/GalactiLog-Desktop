@@ -48,6 +48,15 @@ public interface ITargetsApi
     /// <exception cref="ApiException">404 <c>Target not found</c>.</exception>
     Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, CancellationToken ct);
 
+    /// <summary>As <see cref="ListFramesAsync(Guid, int, int, CancellationToken)"/>, kept to the
+    /// frames of one telescope, one camera, or both; <c>total</c> counts the frames kept. The REST
+    /// route never asks for this: the web's frames route has no such filter.</summary>
+    /// <param name="rig">The telescope and camera to keep. Each is matched on its canonical name
+    /// without regard to case, an alias standing for its canonical name; a null or blank name
+    /// keeps every one.</param>
+    /// <exception cref="ApiException">404 <c>Target not found</c>.</exception>
+    Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, FrameRigFilter rig, CancellationToken ct);
+
     /// <summary>The acquisition summary the AstroBin export is built from.</summary>
     /// <param name="sessions">The nights to include, or null for all of them. A night the target
     /// has no frames on contributes nothing.</param>
@@ -75,6 +84,10 @@ public sealed record TargetListQuery(
     int PageSize = ApiLimits.DefaultTargetPageSize,
     TargetSort SortBy = TargetSort.Integration,
     bool Descending = true);
+
+/// <summary>The rig a frame list is kept to: a telescope, a camera, or both. Null keeps every
+/// one.</summary>
+public sealed record FrameRigFilter(string? Telescope = null, string? Camera = null);
 
 /// <summary>The web's four <c>sort_by</c> values: <c>integration</c>, <c>lastSession</c>,
 /// <c>name</c>, <c>equipment</c>.</summary>
