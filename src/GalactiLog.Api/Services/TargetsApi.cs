@@ -1,0 +1,310 @@
+using GalactiLog.Api.Ports;
+using GalactiLog.Api.Services.Targets;
+using GalactiLog.Api.V1;
+using GalactiLog.Core.Integrations;
+using GalactiLog.Data;
+using GalactiLog.Data.Queries;
+using Microsoft.Extensions.Logging;
+
+namespace GalactiLog.Api.Services;
+
+// The targets area: the web's /api/v1 target routes over the desktop's own queries.
+//
+// The header, the totals and the session list of one target are TargetDetailQuery's, the same
+// read the Target detail page makes, so the API and the page cannot report different figures for
+// a target. Everything else (the list, the frames, one night, the export, the thumbnail and the
+// search) is TargetApiQuery, which reads resolved targets only and never a file path.
+//
+// Every V1 record is built by hand, field by field, and every double goes through V1Values: what
+// leaves the API is chosen here, and a NaN never reaches the serializer.
+public sealed class TargetsApi : ITargetsApi, IDisposable
+{
+    private readonly SettingsStore _settings;
+    private readonly IThumbnailSource _thumbnails;
+    private readonly ILogger<TargetsApi> _logger;
+    private readonly AliasMapCache _aliases;
+    private readonly TargetApiQuery _targets;
+    private readonly TargetDetailQuery _detail;
+
+    public TargetsApi(
+        DatabaseConnectionString database,
+        SettingsStore settings,
+        IThumbnailSource thumbnails,
+        ILogger<TargetsApi> logger)
+    {
+        _settings = settings;
+        _thumbnails = thumbnails;
+        _logger = logger;
+
+        // The server's own alias map, kept current by the same settings hook the App's is: the
+        // App's cache lives in a container this assembly cannot see.
+        _aliases = new AliasMapCache(settings);
+        _targets = new TargetApiQuery(database, _aliases);
+        _detail = new TargetDetailQuery(database, _aliases, () => settings.GetGeneral().Phd2ProfileMap);
+    }
+
+    public void Dispose() => _aliases.Dispose();
+
+    public Task<V1TargetPage> ListAsync(TargetListQuery query, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var sort = query.SortBy switch
+        {
+            TargetSort.LastSession => TargetApiSort.LastSession,
+            TargetSort.Name => TargetApiSort.Name,
+            TargetSort.Equipment => TargetApiSort.Equipment,
+            _ => TargetApiSort.Integration,
+        };
+
+        var page = _targets.List(sort, query.Descending, query.Page, query.PageSize);
+        return Task.FromResult(new V1TargetPage
+        {
+            Items = [.. page.Rows.Select(Summary)],
+            Page = query.Page,
+            PageSize = query.PageSize,
+            Total = page.Total,
+        });
+    }
+
+    public Task<V1TargetDetail> GetAsync(Guid targetId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var (target, detail) = RequireDetail(targetId);
+        var header = detail.Header;
+        var totals = detail.Totals;
+
+        return Task.FromResult(new V1TargetDetail
+        {
+            Id = Id(targetId),
+            Name = header.PrimaryName,
+            OtherNames = header.Aliases,
+            CatalogId = target.CatalogId,
+            CommonName = target.CommonName,
+            Position = Position(header.Ra, header.Dec),
+            ObjectType = header.ObjectType,
+            TotalIntegrationSeconds = V1Values.FiniteOrZero(totals.IntegrationSeconds),
+            TotalFrames = totals.FrameCount,
+            FilterTotals = FilterTotals(totals.IntegrationSecondsByFilter),
+            Equipment = totals.Equipment,
+            FirstNight = V1Values.Night(totals.FirstSessionDate),
+            LastNight = V1Values.Night(totals.LastSessionDate),
+            Constellation = header.Constellation,
+            VMag = V1Values.Finite(header.VMag),
+            SurfaceBrightness = V1Values.Finite(header.SurfaceBrightness),
+
+            // The desktop's targets table stores no distance.
+            DistancePc = null,
+            SizeMajor = V1Values.Finite(header.SizeMajor),
+            SizeMinor = V1Values.Finite(header.SizeMinor),
+
+            // The catalog's angle, else the rotation the most recent frame recorded, as the web
+            // falls back.
+            PositionAngle = V1Values.Finite(header.PositionAngle) ?? V1Values.Finite(_targets.LatestFrameRotation(targetId)),
+            SessionCount = totals.SessionCount,
+            FiltersUsed = [.. totals.FiltersUsed.Order(StringComparer.Ordinal)],
+            AvgHfr = V1Values.Finite(totals.AvgHfr),
+            AvgHfrArcsec = V1Values.Finite(totals.AvgHfrArcsec),
+            AvgFwhmArcsec = V1Values.Finite(totals.AvgFwhm),
+            AvgEccentricity = V1Values.Finite(totals.AvgEccentricity),
+            AvgGuidingRmsArcsec = V1Values.Finite(totals.AvgGuidingRmsArcsec),
+            AvgDetectedStars = V1Values.Finite(totals.AvgDetectedStars),
+            CatalogDescription = header.SacDescription,
+            CatalogNotes = header.SacNotes,
+            Notes = header.Notes,
+        });
+    }
+
+    public Task<IReadOnlyList<V1SessionSummary>> ListSessionsAsync(Guid targetId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var (_, detail) = RequireDetail(targetId);
+
+        // Newest night first, which is the order the query already returns and the web lists.
+        IReadOnlyList<V1SessionSummary> sessions =
+        [
+            .. detail.Sessions.Select(session => new V1SessionSummary
+            {
+                Date = V1Values.Night(session.SessionDate),
+                Frames = session.FrameCount,
+                IntegrationSeconds = V1Values.FiniteOrZero(session.IntegrationSeconds),
+                Filters = [.. session.FiltersUsed.Order(StringComparer.Ordinal)],
+
+                // The night's first frame's rig, telescope then camera, as the web lists it.
+                Equipment = [.. new[] { session.Telescope, session.Camera }.Where(name => !string.IsNullOrEmpty(name)).Select(name => name!)],
+            }),
+        ];
+        return Task.FromResult(sessions);
+    }
+
+    public Task<V1SessionDetail> GetSessionAsync(Guid targetId, DateOnly date, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var target = RequireTarget(targetId);
+        var session = _targets.Session(targetId, date);
+        if (session.Frames.Count == 0)
+        {
+            throw ApiException.NotFound("No images found for this session");
+        }
+
+        return Task.FromResult(SessionProjection.Build(
+            target.PrimaryName, date, session.Frames, session.Notes, session.Offset, _aliases.Current));
+    }
+
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        RequireTarget(targetId);
+        var map = _aliases.Current;
+        var frames = _targets.Frames(targetId, page, pageSize);
+
+        return Task.FromResult(new V1FramePage
+        {
+            Items =
+            [
+                .. frames.Frames.Select(frame => new V1Frame
+                {
+                    Id = Id(frame.Id),
+                    CaptureTime = V1Values.CaptureTime(frame.CaptureDate),
+                    SessionDate = V1Values.Night(frame.SessionDate),
+
+                    // The canonical filter name; the telescope and the camera are the stored
+                    // spellings, as the web's frames carry them.
+                    Filter = map.CanonicalFilter(frame.FilterUsed),
+                    ExposureSeconds = V1Values.Finite(frame.ExposureTime),
+                    Telescope = frame.Telescope,
+                    Camera = frame.Camera,
+                    Hfr = V1Values.Finite(frame.MedianHfr),
+                    HfrStdev = V1Values.Finite(frame.HfrStdev),
+                    FwhmArcsec = V1Values.Finite(frame.Fwhm),
+                    Eccentricity = V1Values.Finite(frame.Eccentricity),
+                    EccentricitySource = frame.EccentricitySource,
+                    StarCount = frame.DetectedStars,
+                    GuidingRmsArcsec = V1Values.Finite(frame.GuidingRmsArcsec),
+                    GuidingRmsRaArcsec = V1Values.Finite(frame.GuidingRmsRaArcsec),
+                    GuidingRmsDecArcsec = V1Values.Finite(frame.GuidingRmsDecArcsec),
+                    GuidingRmsSource = frame.GuidingRmsSource,
+                    AduMean = V1Values.Finite(frame.AduMean),
+                    AduMedian = V1Values.Finite(frame.AduMedian),
+                    AduStdev = V1Values.Finite(frame.AduStdev),
+                    SkyQuality = V1Values.Finite(frame.SkyQuality),
+                    Gain = frame.CameraGain,
+                    SensorTemp = V1Values.Finite(frame.SensorTemp),
+                    FocuserPosition = frame.FocuserPosition,
+                    FocuserTemp = V1Values.Finite(frame.FocuserTemp),
+                    AltitudeDeg = V1Values.Finite(frame.AltitudeDeg),
+                    Airmass = V1Values.Finite(frame.Airmass),
+                    AmbientTemp = V1Values.Finite(frame.AmbientTemp),
+                    Humidity = V1Values.Finite(frame.Humidity),
+                    CloudCover = V1Values.Finite(frame.CloudCover),
+                }),
+            ],
+            Page = page,
+            PageSize = pageSize,
+            Total = frames.Total,
+        });
+    }
+
+    public Task<V1Export> ExportAsync(Guid targetId, IReadOnlyList<DateOnly>? sessions, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var target = RequireTarget(targetId);
+        var selected = ExportProjection.Select(_targets.AllFrames(targetId), sessions);
+        var calibration = _targets.CalibrationCounts(ExportProjection.Cameras(selected));
+        var general = _settings.GetGeneral();
+
+        return Task.FromResult(ExportProjection.Build(
+            target,
+            selected,
+            calibration,
+            IntegrationSettings.ReadFilterIds(general.AstroBinFilterIdsDocument),
+            IntegrationSettings.ReadBortle(general.AstroBinBortle),
+            _aliases.Current));
+    }
+
+    public Task<V1Thumbnail> GetThumbnailAsync(Guid targetId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var target = RequireTarget(targetId);
+
+        // The most recent frame's thumbnail, then the survey reference image. A stored path that
+        // the cache no longer holds falls through to the next rather than failing the request.
+        foreach (var path in new[] { _targets.LatestThumbnailPath(targetId), target.ReferenceThumbnailPath })
+        {
+            if (!string.IsNullOrEmpty(path) && _thumbnails.ReadBytes(path) is { Length: > 0 } bytes)
+            {
+                return Task.FromResult(new V1Thumbnail(bytes));
+            }
+        }
+
+        // The id, never the path: a path in the log is still a path that left the database.
+        _logger.LogDebug("No thumbnail could be read for target {TargetId}", targetId);
+        throw ApiException.NotFound("Thumbnail not found");
+    }
+
+    public Task<IReadOnlyList<V1SearchHit>> SearchAsync(string q, int limit, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        IReadOnlyList<V1SearchHit> hits =
+        [
+            .. _targets.Search(q, limit).Select(hit => new V1SearchHit
+            {
+                Id = Id(hit.Id),
+                Name = hit.PrimaryName,
+                OtherNames = hit.Aliases,
+                Match = hit.MatchedOn,
+                Score = V1Values.FiniteOrZero(hit.Score),
+            }),
+        ];
+        return Task.FromResult(hits);
+    }
+
+    // ---- what only this service can refuse ---------------------------------------------
+
+    // The routes other than the detail and the session list: a merged-away target is not there.
+    private TargetApiIdentity RequireTarget(Guid targetId)
+        => _targets.Find(targetId) is { IsMerged: false } target
+            ? target
+            : throw ApiException.NotFound("Target not found");
+
+    // The detail and the session list, which tell a merged-away target from an unknown one and a
+    // target with no light frame from both, in the web's order.
+    private (TargetApiIdentity Target, TargetDetail Detail) RequireDetail(Guid targetId)
+    {
+        var target = _targets.Find(targetId) ?? throw ApiException.NotFound("Target not found");
+        if (target.IsMerged)
+        {
+            throw ApiException.NotFound("Target has been merged");
+        }
+
+        var detail = _detail.Get(Id(targetId)) ?? throw ApiException.NotFound("No images found for this target");
+        return (target, detail);
+    }
+
+    // ---- the pieces every route shares -------------------------------------------------
+
+    private static V1TargetSummary Summary(TargetApiRow row) => new()
+    {
+        Id = Id(row.Target.Id),
+        Name = row.Target.PrimaryName,
+        OtherNames = row.Target.Aliases,
+        CatalogId = row.Target.CatalogId,
+        CommonName = row.Target.CommonName,
+        Position = Position(row.Target.Ra, row.Target.Dec),
+        ObjectType = row.Target.ObjectType,
+        TotalIntegrationSeconds = V1Values.FiniteOrZero(row.IntegrationSeconds),
+        TotalFrames = row.FrameCount,
+        FilterTotals = FilterTotals(row.FilterTotals),
+        Equipment = row.Equipment,
+        FirstNight = V1Values.Night(row.FirstSession),
+        LastNight = V1Values.Night(row.LastSession),
+    };
+
+    // The web's lower-case, hyphenated form, whatever form the database stores an id in.
+    private static string Id(Guid id) => id.ToString("D");
+
+    private static V1Position Position(double? ra, double? dec)
+        => new() { Ra = V1Values.Finite(ra), Dec = V1Values.Finite(dec) };
+
+    private static Dictionary<string, double> FilterTotals(IReadOnlyDictionary<string, double> seconds)
+        => seconds.ToDictionary(pair => pair.Key, pair => V1Values.FiniteOrZero(pair.Value), StringComparer.Ordinal);
+}

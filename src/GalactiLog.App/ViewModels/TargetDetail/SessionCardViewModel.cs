@@ -1533,6 +1533,36 @@ public sealed partial class SessionCardViewModel : ObservableObject, IStripItem,
     }
 
     /// <summary>
+    /// Re-reads this night's note because the local API wrote it. The stored text wins, except
+    /// over typing the user has not saved yet (<see cref="AutosaveField.RefreshFromStoreAsync"/>).
+    /// Nothing else on the card is touched: the loaded detail, the frame table and the chart stay
+    /// as they are.
+    /// </summary>
+    internal Task RefreshNotesFromStore()
+    {
+        if (_disposed || Notes is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (_loading)
+        {
+            // The detail read in flight may predate the write, and its publish would put the old
+            // note back. Dropped and re-read, as a scan-driven refresh does.
+            Invalidate();
+        }
+
+        var getDetail = _getDetail;
+        var groupKey = _groupKey;
+        var sessionDate = SessionDate;
+        return Notes.RefreshFromStoreAsync(() =>
+        {
+            var detail = getDetail(groupKey, sessionDate);
+            return (detail is not null, detail?.Notes);
+        });
+    }
+
+    /// <summary>
     /// Drops the loaded detail so the next expansion re-queries. An expanded card re-loads
     /// immediately; a collapsed one waits for its next expansion and issues nothing until then.
     /// </summary>

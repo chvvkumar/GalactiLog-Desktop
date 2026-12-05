@@ -26,6 +26,9 @@ public interface IWizardViewModel
 
     bool IsLastStep { get; }
 
+    /// <summary>False on a step that Next never leaves, where the frame hides the button.</summary>
+    bool ShowsNext { get; }
+
     IAsyncRelayCommand NextCommand { get; }
 
     IRelayCommand BackCommand { get; }
@@ -64,6 +67,7 @@ public abstract partial class WizardViewModel<TStep> : ObservableObject, IWizard
     [NotifyPropertyChangedFor(nameof(HelpTopicId))]
     [NotifyPropertyChangedFor(nameof(StepRail))]
     [NotifyPropertyChangedFor(nameof(IsLastStep))]
+    [NotifyPropertyChangedFor(nameof(ShowsNext))]
     [NotifyPropertyChangedFor(nameof(CanGoNext))]
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
     [NotifyCanExecuteChangedFor(nameof(NextCommand))]
@@ -111,6 +115,10 @@ public abstract partial class WizardViewModel<TStep> : ObservableObject, IWizard
     public bool CanGoBack => !IsBusy && !IsCommitted && StepIndex > 0;
 
     public bool IsLastStep => StepIndex == Steps.Count - 1;
+
+    /// <summary>Whether the frame draws Next. A wizard whose step ends in its own button, not
+    /// Next, hides it there.</summary>
+    public virtual bool ShowsNext => !IsLastStep;
 
     /// <summary>The wizard's logger, never null.</summary>
     protected ILogger Logger { get; }

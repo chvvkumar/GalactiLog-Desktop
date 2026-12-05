@@ -204,6 +204,247 @@
         </StackPanel>
       </Border>
 
+      <!-- Local API. Every control saves at once, like the rest of this tab; the key list writes
+           for itself and is never staged. Hidden whole when the tab was built without it. -->
+      <Panel IsVisible="{Binding IsReady}">
+        <Border x:Name="LocalApiCard" Classes="card" IsVisible="{Binding HasLocalApi}">
+          <StackPanel Spacing="10">
+            <Border Classes="rule" Padding="0,0,0,6">
+              <TextBlock Classes="t-label section" Text="Local API" VerticalAlignment="Center" />
+            </Border>
+
+            <TextBlock Classes="t-caption"
+                       TextWrapping="Wrap"
+                       Text="Lets other programs on this PC, such as scripts and AI assistants, read your library while GalactiLog is running. Every request needs a key from the list below." />
+
+            <CheckBox x:Name="ApiEnabledBox"
+                      Content="Turn on the local API"
+                      IsChecked="{Binding ApiEnabled, Mode=TwoWay}"
+                      Foreground="{DynamicResource ColorTextPrimary}" />
+
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Classes="t-caption" Text="Status:" VerticalAlignment="Center" />
+              <TextBlock x:Name="ApiStatusText"
+                         Text="{Binding ApiStatusText}"
+                         VerticalAlignment="Center"
+                         TextWrapping="Wrap" />
+              <Button x:Name="ApiRetryButton"
+                      Classes="sm"
+                      Content="Try again"
+                      IsVisible="{Binding CanRetryApi}"
+                      Command="{Binding RetryApiCommand}" />
+            </StackPanel>
+            <ContentControl Classes="callout error inline"
+                            IsVisible="{Binding HasApiStatusError}">
+              <TextBlock x:Name="ApiStatusErrorText"
+                         Text="{Binding ApiStatusError}"
+                         TextWrapping="Wrap" />
+            </ContentControl>
+            <ContentControl Classes="callout warn"
+                            IsVisible="{Binding HasApiStatusWarning}">
+              <TextBlock x:Name="ApiStatusWarningText"
+                         Text="{Binding ApiStatusWarning}"
+                         TextWrapping="Wrap" />
+            </ContentControl>
+
+            <StackPanel Spacing="4">
+              <TextBlock Classes="t-caption" Text="Port" />
+              <TextBox x:Name="ApiPortBox"
+                       Watermark="8473"
+                       MaxWidth="140"
+                       HorizontalAlignment="Left"
+                       KeyDown="OnCommitFieldKeyDown"
+                       Text="{Binding ApiPortText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+              <ContentControl Classes="callout error inline"
+                              IsVisible="{Binding ApiPortError, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock x:Name="ApiPortErrorText"
+                           Text="{Binding ApiPortError}"
+                           TextWrapping="Wrap" />
+              </ContentControl>
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+              <TextBlock Classes="t-caption" Text="Reachable from" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ComboBox x:Name="ApiReachBox"
+                          MinWidth="260"
+                          ItemsSource="{Binding ApiReachOptions}"
+                          SelectedItem="{Binding SelectedApiReach, Mode=TwoWay}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate DataType="settings:ApiReachOption">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button x:Name="ApiRefreshAddressesButton"
+                        Classes="sm quiet"
+                        Content="Refresh"
+                        ToolTip.Tip="Look for this PC's network addresses again"
+                        Command="{Binding RefreshApiAddressesCommand}" />
+              </StackPanel>
+              <TextBlock x:Name="ApiReachNote"
+                         Classes="t-caption"
+                         TextWrapping="Wrap"
+                         IsVisible="{Binding ApiReachesNetwork}"
+                         Text="Any device that can reach that address can use the API with a key. The connection is not encrypted, so choose an address on a network you trust." />
+            </StackPanel>
+
+            <CheckBox x:Name="ApiMcpEnabledBox"
+                      Content="Offer the MCP endpoint for AI assistants"
+                      IsChecked="{Binding ApiMcpEnabled, Mode=TwoWay}"
+                      Foreground="{DynamicResource ColorTextPrimary}" />
+            <StackPanel Spacing="6" Margin="24,0,0,0" IsEnabled="{Binding ApiMcpEnabled}">
+              <TextBlock Classes="t-caption"
+                         TextWrapping="Wrap"
+                         Text="Optional. Off unless you turn them on, and the key in use must also allow changes." />
+              <CheckBox x:Name="ApiMcpAllowNotesBox"
+                        Content="Allow MCP clients to edit notes (opt-in)"
+                        IsChecked="{Binding ApiMcpAllowNotes, Mode=TwoWay}"
+                        Foreground="{DynamicResource ColorTextPrimary}" />
+              <CheckBox x:Name="ApiMcpAllowScanBox"
+                        Content="Allow MCP clients to start scans (opt-in)"
+                        IsChecked="{Binding ApiMcpAllowScan, Mode=TwoWay}"
+                        Foreground="{DynamicResource ColorTextPrimary}" />
+            </StackPanel>
+
+            <!-- What a client needs. -->
+            <StackPanel Spacing="4">
+              <TextBlock Classes="t-caption" Text="REST address" />
+              <SelectableTextBlock x:Name="ApiBaseUrlText" Text="{Binding ApiBaseUrl}" />
+              <TextBlock Classes="t-caption" Text="MCP address" />
+              <SelectableTextBlock x:Name="ApiMcpUrlText" Text="{Binding ApiMcpUrl}" />
+              <Button x:Name="ApiCopyConfigButton"
+                      Classes="sm"
+                      Content="Copy client configuration"
+                      ToolTip.Tip="Copy a ready-to-paste MCP configuration. Put one of your keys where it says so."
+                      HorizontalAlignment="Left"
+                      Margin="0,4,0,0"
+                      Command="{Binding CopyClientConfigCommand}" />
+            </StackPanel>
+
+            <!-- Keys. -->
+            <StackPanel x:Name="ApiKeysPanel"
+                        Spacing="8"
+                        x:DataType="settings:ApiKeysViewModel"
+                        DataContext="{Binding ApiKeys}">
+              <Border Classes="rule" Padding="0,6,0,6">
+                <TextBlock Classes="t-label section" Text="Keys" VerticalAlignment="Center" />
+              </Border>
+
+              <TextBlock x:Name="ApiKeysEmptyText"
+                         Classes="t-caption"
+                         IsVisible="{Binding IsEmpty}"
+                         Text="No keys yet. Create one to let a program connect." />
+
+              <ItemsControl x:Name="ApiKeyList" ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="settings:ApiKeyRowViewModel">
+                    <StackPanel Margin="0,0,0,8" Spacing="4">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                            <TextBlock Text="{Binding PrefixText}" Foreground="{DynamicResource ColorTextTertiary}" />
+                            <TextBlock Text="{Binding AccessText}" Foreground="{DynamicResource ColorTextTertiary}" />
+                            <TextBlock Text="{Binding StateText}" Foreground="{DynamicResource ColorTextTertiary}" />
+                          </StackPanel>
+                          <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Classes="t-caption" Text="Created" />
+                            <TextBlock Classes="t-caption" Text="{Binding CreatedText}" />
+                            <TextBlock Classes="t-caption" Text="  Last used" />
+                            <TextBlock Classes="t-caption" Text="{Binding LastUsedText}" />
+                          </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                          <Button Classes="sm"
+                                  Content="Revoke"
+                                  IsVisible="{Binding CanRevoke}"
+                                  BorderBrush="{DynamicResource ColorError}"
+                                  Foreground="{DynamicResource ColorError}"
+                                  Command="{Binding ArmCommand}" />
+                          <Button Classes="sm"
+                                  Content="Delete"
+                                  IsVisible="{Binding IsRevoked}"
+                                  BorderBrush="{DynamicResource ColorError}"
+                                  Foreground="{DynamicResource ColorError}"
+                                  Command="{Binding ArmCommand}" />
+                        </StackPanel>
+                      </Grid>
+
+                      <!-- The two-press confirm's second half, the Custom Columns tab's shape. -->
+                      <ContentControl Classes="callout warn"
+                                      IsVisible="{Binding ConfirmPending}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBlock Text="{Binding ConfirmMessage}"
+                                     TextWrapping="Wrap"
+                                     HorizontalAlignment="Stretch" />
+                          <Button Classes="sm"
+                                  Content="Confirm"
+                                  BorderBrush="{DynamicResource ColorError}"
+                                  Foreground="{DynamicResource ColorError}"
+                                  Command="{Binding ConfirmCommand}" />
+                          <Button Classes="sm" Content="Cancel" Command="{Binding CancelConfirmCommand}" />
+                        </StackPanel>
+                      </ContentControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox x:Name="ApiNewKeyNameBox"
+                         Watermark="Name, such as the program that will use it"
+                         Width="280"
+                         MaxLength="100"
+                         Text="{Binding NewKeyName, Mode=TwoWay}" />
+                <CheckBox x:Name="ApiNewKeyCanWriteBox"
+                          Content="Can make changes"
+                          IsChecked="{Binding NewKeyCanWrite, Mode=TwoWay}"
+                          Foreground="{DynamicResource ColorTextPrimary}" />
+                <Button x:Name="ApiCreateKeyButton"
+                        Classes="sm accent"
+                        Content="Create key"
+                        Command="{Binding CreateCommand}" />
+              </StackPanel>
+
+              <!-- Shown once, straight after a create. -->
+              <ContentControl x:Name="ApiCreatedKeyCallout"
+                              Classes="callout warn"
+                              IsVisible="{Binding HasCreatedKey}">
+                <StackPanel Spacing="6">
+                  <TextBlock TextWrapping="Wrap"
+                             Text="Copy this key now. You will not see it again: GalactiLog does not keep it." />
+                  <SelectableTextBlock x:Name="ApiCreatedKeyText"
+                                       Text="{Binding CreatedKey}"
+                                       TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="ApiCopyKeyButton"
+                            Classes="sm accent"
+                            Content="Copy key"
+                            Command="{Binding CopyCreatedKeyCommand}" />
+                    <Button x:Name="ApiDismissKeyButton"
+                            Classes="sm"
+                            Content="Done"
+                            Command="{Binding DismissCreatedKeyCommand}" />
+                    <TextBlock Text="Copied"
+                               VerticalAlignment="Center"
+                               IsVisible="{Binding CreatedKeyCopied}"
+                               Foreground="{DynamicResource ColorSuccess}" />
+                  </StackPanel>
+                </StackPanel>
+              </ContentControl>
+
+              <ContentControl Classes="callout error inline"
+                              IsVisible="{Binding HasErrorMessage}">
+                <TextBlock x:Name="ApiKeysErrorText"
+                           Text="{Binding ErrorMessage}"
+                           TextWrapping="Wrap" />
+              </ContentControl>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Panel>
+
       <ContentControl Classes="callout error inline"
                       IsVisible="{Binding HasErrorMessage}">
         <TextBlock x:Name="ErrorText"

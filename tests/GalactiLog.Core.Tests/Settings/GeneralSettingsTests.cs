@@ -315,4 +315,66 @@ public class GeneralSettingsTests
         Assert.Equal("3f2504e0-4f89-41d3-9a0c-0305e82c3301", read.TelemetryId);
         Assert.Equal("2026-10-12T08:00:00Z", read.TelemetryLastSent);
     }
+
+    // The local API: six keys. The server is off and loopback-only until the user says otherwise,
+    // and the two MCP write tools are each off on their own key. A failure in the defaults is a
+    // profile that opens a port, or offers a write tool, nobody asked for.
+    [Fact]
+    public void ApiKeys_DefaultToOffAndLoopbackOnly_AndAMissingKeyReadsTheDefault()
+    {
+        var settings = JsonSerializer.Deserialize<GeneralSettings>("{}")!;
+
+        Assert.False(settings.ApiEnabled);
+        Assert.Equal(8473, settings.ApiPort);
+        Assert.Null(settings.ApiBindAddress);
+        Assert.True(settings.ApiMcpEnabled);
+        Assert.False(settings.ApiMcpAllowNotes);
+        Assert.False(settings.ApiMcpAllowScan);
+        Assert.Equal(new GeneralSettings(), settings with { ExtensionData = null });
+    }
+
+    [Fact]
+    public void ApiKeys_RoundTripUnderTheirSnakeCaseNames()
+    {
+        var json = JsonSerializer.Serialize(new GeneralSettings
+        {
+            ApiEnabled = true,
+            ApiPort = 9000,
+            ApiBindAddress = "100.64.0.7",
+            ApiMcpEnabled = false,
+            ApiMcpAllowNotes = true,
+            ApiMcpAllowScan = true,
+        });
+
+        Assert.Contains("\"api_enabled\":true", json, StringComparison.Ordinal);
+        Assert.Contains("\"api_port\":9000", json, StringComparison.Ordinal);
+        Assert.Contains("\"api_bind_address\":\"100.64.0.7\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"api_mcp_enabled\":false", json, StringComparison.Ordinal);
+        Assert.Contains("\"api_mcp_allow_notes\":true", json, StringComparison.Ordinal);
+        Assert.Contains("\"api_mcp_allow_scan\":true", json, StringComparison.Ordinal);
+
+        var read = JsonSerializer.Deserialize<GeneralSettings>(json)!;
+        Assert.True(read.ApiEnabled);
+        Assert.Equal(9000, read.ApiPort);
+        Assert.Equal("100.64.0.7", read.ApiBindAddress);
+        Assert.False(read.ApiMcpEnabled);
+        Assert.True(read.ApiMcpAllowNotes);
+        Assert.True(read.ApiMcpAllowScan);
+    }
+
+    [Fact]
+    public void ApiKeys_AreTheOnlySixTheApiAddsToTheDocument()
+    {
+        // No key material is a setting: the bearer keys live in the api_keys table as digests.
+        var written = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+            JsonSerializer.Serialize(new GeneralSettings()))!;
+
+        Assert.Equal(
+            new[]
+            {
+                "api_bind_address", "api_enabled", "api_mcp_allow_notes", "api_mcp_allow_scan",
+                "api_mcp_enabled", "api_port",
+            },
+            written.Keys.Where(key => key.StartsWith("api_", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+    }
 }

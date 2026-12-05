@@ -89,6 +89,9 @@ public sealed partial class WbppExportWizardViewModel : WizardViewModel<WbppExpo
 
     public bool IsResultStep => CurrentStep == Result;
 
+    // The review step ends in Commit, which takes Next's place in the footer.
+    public override bool ShowsNext => !IsReviewStep && !IsResultStep;
+
     /// <summary>The copy's own task, so a case awaits it rather than a timer.</summary>
     public Task? PendingCommit => CommitCommand.ExecutionTask;
 

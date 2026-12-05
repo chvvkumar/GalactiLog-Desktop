@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- Kestrel and minimal APIs come from the shared framework, not from packages. This project
+         must never reference GalactiLog.App or Avalonia: the App references it, not the reverse. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GalactiLog.Core\GalactiLog.Core.csproj" />
+    <ProjectReference Include="..\GalactiLog.Data\GalactiLog.Data.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+  </ItemGroup>
+</Project>

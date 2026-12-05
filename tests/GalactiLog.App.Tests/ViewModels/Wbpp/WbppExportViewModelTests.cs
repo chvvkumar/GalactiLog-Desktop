@@ -996,17 +996,6 @@ public class WbppExportViewModelTests
         Assert.Equal(0, harness.Page.Totals!.FrameCount);
     }
 
-    [Fact]
-    public void TheFooterCarriesSpecTwelveThirteensOwnSentence()
-    {
-        using var harness = ExportHarness.Create(new Library().Frame(N1, Ha(N1, "a.fits")), [N1]);
-
-        Assert.Equal(
-            "Frames counts this target's light frames. The size counts every catalogued file in "
-            + "the ticked folders; sidecars and other files are copied too and are counted once the "
-            + "calibration scan has read them.",
-            harness.Page.FooterNoteText);
-    }
 
     [Fact]
     public void TheEmptyExportWarningBlamesTheFilterOnlyWhenTheFilterIsWhatEmptiedIt()

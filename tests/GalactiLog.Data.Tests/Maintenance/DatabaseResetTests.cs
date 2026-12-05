@@ -52,6 +52,9 @@ public class DatabaseResetTests : IDisposable
         LibrarySeeder.AddSessionNote(_db.ConnectionString, target.Id, new DateOnly(2025, 3, 15), "clear");
         LibrarySeeder.AddSessionGradeAxes(_db.ConnectionString, target.Id, new DateOnly(2025, 3, 15), "hfr");
 
+        // A kept table: an API key is access the user granted, and a reset leaves it alone.
+        new ApiKeyRepository(_db.ConnectionString).Create("Claude Code", canWrite: false);
+
         using var context = Open(tracking: true);
 
         // Review finding I1: an un-undone merge leaves loser.merged_into_id pointing at the winner,

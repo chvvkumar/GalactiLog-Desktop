@@ -12,8 +12,9 @@ using Microsoft.Extensions.Logging;
 
 namespace GalactiLog.Data.Ingest;
 
-// What started a scan. Persisted (lowercased) in scan_runs.trigger, spec 5.13.
-public enum ScanTrigger { Manual, Watcher, Scheduler, Cli, FirstRun }
+// What started a scan. Persisted (lowercased) in scan_runs.trigger, spec 5.13. Api is a scan a
+// client of the local API asked for; it runs exactly as a manual one does.
+public enum ScanTrigger { Manual, Watcher, Scheduler, Cli, FirstRun, Api }
 
 /// <summary>
 /// Spec 10.3's two per-run arguments (PAR-013). Neither is a settings key and neither is
@@ -161,6 +162,10 @@ public sealed class ScanCoordinator(
     public event EventHandler<ScanFinishedEventArgs>? ScanFinished;
 
     public bool IsRunning { get { lock (_gate) return _running; } }
+
+    /// <summary>True while a trigger that arrived during the running scan is recorded, so one
+    /// more scan starts when this one finishes. Read by the local API's scan status.</summary>
+    public bool HasPendingFollowUp { get { lock (_gate) return _pending; } }
 
     // Phase 7 fixer item 1 (phase finding 1): the scan gate used to be one-way. The retry asked
     // IsRunning before it started, but nothing stopped a scan from starting underneath a retry
@@ -1503,6 +1508,7 @@ public sealed class ScanCoordinator(
         ScanTrigger.Scheduler => "scheduler",
         ScanTrigger.Cli => "cli",
         ScanTrigger.FirstRun => "first_run",
+        ScanTrigger.Api => "api",
         _ => "manual",
     };
 }

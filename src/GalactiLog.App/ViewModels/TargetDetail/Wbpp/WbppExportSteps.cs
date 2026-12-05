@@ -159,12 +159,6 @@ public sealed partial class MethodStep(WbppExportViewModel page, Action<Action>?
 public sealed partial class ReviewStep(WbppExportViewModel page, MethodStep method, Action<Action>? post = null)
     : WbppExportStepViewModel(page, post)
 {
-    /// <summary>The file-safety sentence in plain words.</summary>
-    public const string FileSafetyText =
-        "GalactiLog creates new files in the staging folder only. It never overwrites, deletes, "
-        + "moves or renames anything, in your library or in the staging folder; a file already "
-        + "there is skipped.";
-
     /// <summary>The hint under the copy's progress: the window may close mid-copy.</summary>
     public const string BackgroundCopyText =
         "You can close this window. The copy keeps running, and the Jobs list in the status bar "
