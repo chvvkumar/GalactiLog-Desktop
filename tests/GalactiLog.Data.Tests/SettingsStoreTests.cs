@@ -375,6 +375,85 @@ public class SettingsStoreTests
         Assert.Equal(500_000, value.AppLogMaxRows);
     }
 
+    // The local API's six keys. The port has a save-time range check and a read-path clamp like
+    // the row limits above; the bind address is refused on save when it is not one written-out IP
+    // address, because a hostname would be resolved at bind time on every start and a wildcard
+    // would put the server on every interface.
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1023)]
+    [InlineData(65536)]
+    public void SaveGeneral_ApiPortOutOfRange_Throws(int port)
+    {
+        var (store, db) = CreateStore();
+        using var _ = db;
+
+        Assert.Throws<SettingsValidationException>(() => store.SaveGeneral(store.GetGeneral() with { ApiPort = port }));
+        Assert.Equal(GeneralSettings.DefaultApiPort, store.GetGeneral().ApiPort);
+    }
+
+    [Theory]
+    [InlineData("""{"api_port":80}""", 1024)]
+    [InlineData("""{"api_port":-5}""", 1024)]
+    [InlineData("""{"api_port":700000}""", 65535)]
+    public void AStoredApiPortOutsideTheRange_IsClampedOnRead(string stored, int expected)
+    {
+        using var db = TestDatabaseFactory.CreateMigratedDatabase();
+        var repository = new SettingsRepository(db.ConnectionString);
+        var row = repository.Load();
+        row.General = stored;
+        repository.Save(row);
+
+        Assert.Equal(expected, new SettingsStore(repository).GetGeneral().ApiPort);
+    }
+
+    [Theory]
+    [InlineData("my-desktop")]
+    [InlineData("192.168.1")]
+    [InlineData("not an address")]
+    [InlineData("0.0.0.0")]
+    [InlineData("::")]
+    public void SaveGeneral_AnApiBindAddressThatIsNotAnIpLiteral_Throws(string address)
+    {
+        var (store, db) = CreateStore();
+        using var _ = db;
+
+        Assert.Throws<SettingsValidationException>(
+            () => store.SaveGeneral(store.GetGeneral() with { ApiBindAddress = address }));
+        Assert.Null(store.GetGeneral().ApiBindAddress);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("192.168.1.20")]
+    [InlineData("100.64.0.7")]
+    [InlineData("fd7a:115c:a1e0::1")]
+    public void SaveGeneral_TheApiKeys_RoundTrip(string? address)
+    {
+        var (store, db) = CreateStore();
+        using var _ = db;
+
+        store.SaveGeneral(store.GetGeneral() with
+        {
+            ApiEnabled = true,
+            ApiPort = 9000,
+            ApiBindAddress = address,
+            ApiMcpEnabled = false,
+            ApiMcpAllowNotes = true,
+            ApiMcpAllowScan = true,
+        });
+
+        var read = store.GetGeneral();
+        Assert.True(read.ApiEnabled);
+        Assert.Equal(9000, read.ApiPort);
+        Assert.Equal(address, read.ApiBindAddress);
+        Assert.False(read.ApiMcpEnabled);
+        Assert.True(read.ApiMcpAllowNotes);
+        Assert.True(read.ApiMcpAllowScan);
+    }
+
     [Theory]
     [InlineData(91)]
     [InlineData(-91)]

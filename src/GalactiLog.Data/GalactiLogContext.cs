@@ -31,6 +31,7 @@ public sealed class GalactiLogContext : DbContext
     public DbSet<MosaicPanel> MosaicPanels => Set<MosaicPanel>();
     public DbSet<MosaicPanelSession> MosaicPanelSessions => Set<MosaicPanelSession>();
     public DbSet<MosaicSuggestion> MosaicSuggestions => Set<MosaicSuggestion>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -286,6 +287,13 @@ public sealed class GalactiLogContext : DbContext
         {
             e.HasIndex(x => x.Status).HasDatabaseName("ix_mosaic_suggestions_status");
             e.HasIndex(x => x.DedupSignature).HasDatabaseName("ix_mosaic_suggestions_dedup_signature");
+        });
+
+        // api_keys: the local API's bearer keys. The digest is unique, so the database is what
+        // refuses a duplicate, and Verify's lookup by digest is an index seek.
+        modelBuilder.Entity<ApiKey>(e =>
+        {
+            e.HasIndex(x => x.KeyHash).IsUnique().HasDatabaseName("ux_api_keys_key_hash");
         });
     }
 }

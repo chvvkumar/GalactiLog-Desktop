@@ -55,6 +55,11 @@ public sealed partial class AutosaveField : ObservableObject, IDisposable
     private bool _disposed;
     private int _inFlight;
 
+    // Bumped by every keystroke and by every write queued for one. RefreshFromStoreAsync reads it
+    // before and after its own read, so a value it fetched is adopted only when the user did
+    // nothing in between.
+    private int _userRevision;
+
     /// <param name="save">Persists the text. Invoked on a thread-pool thread. Throwing is
     /// expected and handled: the field keeps what is on screen, logs, and surfaces
     /// <see cref="LastFailure"/>.</param>
@@ -181,6 +186,104 @@ public sealed partial class AutosaveField : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Re-reads the stored value because a writer other than this field changed it (the local
+    /// API), and adopts what it finds unless the user has an edit of their own in hand.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The rule: the other writer wins, except over text the user has typed and not yet saved,
+    /// which is kept and is saved over the other write when its own window fires.
+    /// </para>
+    /// <para>
+    /// <see cref="Reseed"/> cannot carry this. It ignores a value equal to the last one adopted,
+    /// which is right for a page refresh that may predate the user's save and wrong here: a
+    /// client that puts back the text the user replaced would be ignored, and the box would show
+    /// what the store no longer holds. So this path does not compare against the last adopted
+    /// value. It orders itself against the user's own writes instead: the read runs after every
+    /// write queued so far has finished, and the value is adopted only if no keystroke and no new
+    /// write arrived while it was being fetched. Either of those means the user's text is newer
+    /// than the other write and is on its way to the store.
+    /// </para>
+    /// </remarks>
+    /// <param name="read">Reads the stored value. Invoked on a thread-pool thread. Returns
+    /// <c>Found: false</c> when the row it belongs to is gone, which adopts nothing.</param>
+    /// <returns>The read and its adoption, so a test can await it instead of sleeping.</returns>
+    public Task RefreshFromStoreAsync(Func<(bool Found, string? Text)> read)
+    {
+        if (_disposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        int revision;
+        Task writes;
+        lock (_gate)
+        {
+            revision = Volatile.Read(ref _userRevision);
+            writes = _chain;
+        }
+
+        var adopted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        writes.ContinueWith(
+            _ =>
+            {
+                (bool Found, string? Text) stored;
+                try
+                {
+                    stored = read();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Re-reading a note changed outside this page failed; the text on screen is kept");
+                    adopted.TrySetResult();
+                    return;
+                }
+
+                _post(() =>
+                {
+                    try
+                    {
+                        if (stored.Found)
+                        {
+                            AdoptStored(stored.Text, revision);
+                        }
+                    }
+                    finally
+                    {
+                        adopted.TrySetResult();
+                    }
+                });
+            },
+            TaskScheduler.Default);
+
+        return adopted.Task;
+    }
+
+    private void AdoptStored(string? stored, int revision)
+    {
+        if (_disposed || _isDirty || revision != Volatile.Read(ref _userRevision))
+        {
+            return;
+        }
+
+        _lastAdopted = stored;
+        if (string.Equals(Text, stored ?? "", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _isReseeding = true;
+        try
+        {
+            Text = stored ?? "";
+        }
+        finally
+        {
+            _isReseeding = false;
+        }
+    }
+
     /// <summary>Saves now, without waiting out the window. Called when the page closes: a note
     /// typed and immediately navigated away from must not be lost. Returns the in-flight write
     /// when the newest text is already being written, so closing during that write joins it
@@ -232,6 +335,7 @@ public sealed partial class AutosaveField : ObservableObject, IDisposable
         }
 
         _isDirty = true;
+        Interlocked.Increment(ref _userRevision);
         _window?.Cancel();
         _window?.Dispose();
         _window = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -276,6 +380,7 @@ public sealed partial class AutosaveField : ObservableObject, IDisposable
     {
         var value = string.IsNullOrEmpty(text) ? null : text;
         _queuedText = text;
+        Interlocked.Increment(ref _userRevision);
 
         _post(() =>
         {

@@ -369,6 +369,135 @@ public class AutosaveFieldTests
         Assert.Equal(0, saves);
     }
 
+    // ---- a note written by another writer (the local API) -----------------------------------
+
+    [Fact]
+    public async Task RefreshFromStore_WithNoEditInHand_AdoptsTheStoredText_AndSavesNothing()
+    {
+        var delay = new FakeDelay();
+        var saves = new ConcurrentQueue<string?>();
+        using var field = new AutosaveField(text => saves.Enqueue(text), delay.Delay, Inline);
+        field.Reseed("old");
+
+        await field.RefreshFromStoreAsync(() => (true, "written by the API")).WaitAsync(Budget);
+
+        Assert.Equal("written by the API", field.Text);
+        Assert.False(field.IsDirty);
+        Assert.Empty(delay.Requested);
+        Assert.Empty(saves);
+    }
+
+    [Fact]
+    public async Task RefreshFromStore_WithUnsavedTyping_KeepsTheUsersText_WhichIsThenSaved()
+    {
+        var delay = new FakeDelay();
+        var saves = new ConcurrentQueue<string?>();
+        using var field = new AutosaveField(text => saves.Enqueue(text), delay.Delay, Inline);
+        field.Reseed("old");
+        field.Text = "the user is typing";
+
+        await field.RefreshFromStoreAsync(() => (true, "written by the API")).WaitAsync(Budget);
+
+        Assert.Equal("the user is typing", field.Text);
+        Assert.True(field.IsDirty);
+
+        // The user's window fires as it always would, over the other writer's text.
+        delay.Release();
+        await Settle(field);
+        Assert.Equal("the user is typing", Assert.Single(saves));
+    }
+
+    [Fact]
+    public async Task RefreshFromStore_AKeystrokeWhileTheReadIsInFlight_KeepsTheUsersText()
+    {
+        var delay = new FakeDelay();
+        using var field = new AutosaveField(_ => { }, delay.Delay, Inline);
+        field.Reseed("old");
+        using var reading = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+
+        var refresh = field.RefreshFromStoreAsync(() =>
+        {
+            reading.Set();
+            release.Wait(Budget);
+            return (true, "written by the API");
+        });
+        Assert.True(reading.Wait(Budget));
+        field.Text = "typed during the read";
+        release.Set();
+        await refresh.WaitAsync(Budget);
+
+        Assert.Equal("typed during the read", field.Text);
+    }
+
+    [Fact]
+    public async Task RefreshFromStore_AdoptsTextEqualToTheLastAdopted_WhichReseedWouldIgnore()
+    {
+        // The user replaced "old" with their own text and it was saved. A client then puts "old"
+        // back. Reseed ignores a value equal to the last one it adopted; this path must not.
+        var delay = new FakeDelay();
+        var saves = new ConcurrentQueue<string?>();
+        using var field = new AutosaveField(text => saves.Enqueue(text), delay.Delay, Inline);
+        field.Reseed("old");
+        field.Text = "the user's text";
+        delay.Release();
+        await Settle(field);
+        Assert.False(field.IsDirty);
+
+        field.Reseed("old");
+        Assert.Equal("the user's text", field.Text);
+
+        await field.RefreshFromStoreAsync(() => (true, "old")).WaitAsync(Budget);
+
+        Assert.Equal("old", field.Text);
+        Assert.Single(saves);
+    }
+
+    [Fact]
+    public async Task RefreshFromStore_ReadsAfterTheUsersOwnWriteHasFinished()
+    {
+        // A save in flight when the other write is announced: the read waits for it, so what is
+        // adopted is whichever of the two reached the store last.
+        var delay = new FakeDelay();
+        using var saving = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var store = "old";
+        using var field = new AutosaveField(
+            text =>
+            {
+                saving.Set();
+                release.Wait(Budget);
+                store = text ?? "";
+            },
+            delay.Delay,
+            Inline);
+        field.Reseed("old");
+        field.Text = "the user's text";
+        delay.Release();
+        Assert.True(saving.Wait(Budget));
+
+        var refresh = field.RefreshFromStoreAsync(() => (true, store));
+        Assert.False(refresh.IsCompleted);
+        release.Set();
+        await refresh.WaitAsync(Budget);
+
+        Assert.Equal("the user's text", store);
+        Assert.Equal("the user's text", field.Text);
+        Assert.False(field.IsDirty);
+    }
+
+    [Fact]
+    public async Task RefreshFromStore_WhenTheRowIsGone_OrTheReadThrows_KeepsWhatIsOnScreen()
+    {
+        using var field = new AutosaveField(_ => { }, new FakeDelay().Delay, Inline);
+        field.Reseed("old");
+
+        await field.RefreshFromStoreAsync(() => (false, null)).WaitAsync(Budget);
+        await field.RefreshFromStoreAsync(() => throw new InvalidOperationException("locked")).WaitAsync(Budget);
+
+        Assert.Equal("old", field.Text);
+    }
+
     private static Task Settle(AutosaveField field) => field.PendingSave.WaitAsync(Budget);
 
     // The post seam. No dispatcher in these tests, so the closure runs on whatever thread reached

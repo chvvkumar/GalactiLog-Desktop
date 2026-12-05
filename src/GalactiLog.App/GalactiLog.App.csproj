@@ -18,6 +18,8 @@
     <ProjectReference Include="..\GalactiLog.Core\GalactiLog.Core.csproj" />
     <ProjectReference Include="..\GalactiLog.Data\GalactiLog.Data.csproj" />
     <ProjectReference Include="..\GalactiLog.Cli\GalactiLog.Cli.csproj" />
+    <!-- The local API server. The App hosts it; it never references the App. -->
+    <ProjectReference Include="..\GalactiLog.Api\GalactiLog.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

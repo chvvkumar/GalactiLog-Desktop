@@ -457,6 +457,7 @@ internal static class TargetDetailViewModelTestFactory
     /// is open, so every part of the target page has content to show (D19).</param>
     /// <param name="nightDetail">Each night's loaded detail; null is the populated default.</param>
     /// <param name="frameTable">Each loaded night's frame table; null leaves the table out.</param>
+    /// <param name="apiNotes">Notes written through the local API; null follows nothing.</param>
     /// <param name="openSurveyView">Core-shapes 2.7. Null leaves <c>OpenSurveyViewCommand</c>
     /// unable to execute, which is what every test that is not about it wants.</param>
     public static Harness Create(
@@ -476,7 +477,8 @@ internal static class TargetDetailViewModelTestFactory
         Func<SurveyTarget, Task>? openSurveyView = null,
         bool fullNight = false,
         Func<DateOnly, SessionDetail>? nightDetail = null,
-        Func<SessionDetail, object?>? frameTable = null)
+        Func<SessionDetail, object?>? frameTable = null,
+        ApiNotesFeed? apiNotes = null)
     {
         // Inline, one closure at a time like the UI thread, so a card publish cannot overlap the page's.
         // Under this post a closure that disposes a card with an unsaved cell waits the flush budget,
@@ -712,7 +714,8 @@ internal static class TargetDetailViewModelTestFactory
             {
                 harness.OpenedCreateMosaics.Add((targetId, targetName, nights));
                 return Task.CompletedTask;
-            });
+            },
+            apiNotes: apiNotes);
 
         return harness;
     }
