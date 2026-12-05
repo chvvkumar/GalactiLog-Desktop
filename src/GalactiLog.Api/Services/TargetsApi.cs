@@ -111,6 +111,20 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
             CatalogDescription = header.SacDescription,
             CatalogNotes = header.SacNotes,
             Notes = header.Notes,
+
+            // Read over the same frames as the totals above (LIGHT, resolved to this target), so
+            // the entries sum to them.
+            RigTotals =
+            [
+                .. _targets.RigTotals(targetId).Select(row => new V1RigTotal
+                {
+                    Telescope = row.Telescope,
+                    Camera = row.Camera,
+                    Filter = row.Filter,
+                    IntegrationSeconds = V1Values.FiniteOrZero(row.IntegrationSeconds),
+                    Frames = row.FrameCount,
+                }),
+            ],
         });
     }
 
@@ -151,11 +165,14 @@ public sealed class TargetsApi : ITargetsApi, IDisposable
     }
 
     public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, CancellationToken ct)
+        => ListFramesAsync(targetId, page, pageSize, new FrameRigFilter(), ct);
+
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, FrameRigFilter rig, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         RequireTarget(targetId);
         var map = _aliases.Current;
-        var frames = _targets.Frames(targetId, page, pageSize);
+        var frames = _targets.Frames(targetId, page, pageSize, rig.Telescope, rig.Camera);
 
         return Task.FromResult(new V1FramePage
         {

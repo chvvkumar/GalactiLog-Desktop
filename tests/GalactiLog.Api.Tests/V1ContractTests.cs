@@ -19,8 +19,17 @@ public class V1ContractTests
             typeof(V1TargetDetail),
             TargetSummary + " constellation v_mag surface_brightness distance_pc size_major size_minor position_angle " +
             "session_count filters_used avg_hfr avg_hfr_arcsec avg_fwhm_arcsec avg_eccentricity avg_guiding_rms_arcsec " +
-            "avg_detected_stars catalog_description catalog_notes notes"
+            "avg_detected_stars catalog_description catalog_notes notes" +
+
+            // A desktop addition the web does not have.
+            " rig_totals"
         },
+
+        // Desktop additions with no web counterpart: the per-rig split of a target's totals and
+        // of a night (the latter MCP only).
+        { typeof(V1RigTotal), "telescope camera filter integration_seconds frames" },
+        { typeof(V1NightRig), "telescope camera integration_seconds frames targets" },
+        { typeof(V1NightRigTarget), "target_id name integration_seconds frames" },
         { typeof(V1SessionSummary), "date frames integration_seconds filters equipment" },
         { typeof(V1SessionFilter), "filter frames integration_seconds exposure_seconds median_hfr median_eccentricity" },
         {
