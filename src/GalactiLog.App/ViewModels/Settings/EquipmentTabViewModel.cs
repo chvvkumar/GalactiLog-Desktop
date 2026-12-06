@@ -109,9 +109,11 @@ public sealed partial class EquipmentTabViewModel : ObservableObject, IDisposabl
         Action<Action>? post = null,
         ILogger? logger = null,
         Phd2ProfilesViewModel? phd2Profiles = null,
-        Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>, int>? rewriteRigLabels = null)
+        Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>, int>? rewriteRigLabels = null,
+        WbppPresetsViewModel? wbppPresets = null)
     {
         _rewriteRigLabels = rewriteRigLabels;
+        WbppPresets = wbppPresets;
         _loadEquipment = loadEquipment;
         _saveEquipment = saveEquipment;
         _loadDismissed = loadDismissed;
@@ -145,6 +147,11 @@ public sealed partial class EquipmentTabViewModel : ObservableObject, IDisposabl
     /// <summary>Spec 12.7's PHD2 profiles panel, below the two grouping editors above. Null until
     /// Task 6b's <c>AppHost</c> registration supplies one.</summary>
     public Phd2ProfilesViewModel? Phd2Profiles { get; }
+
+    /// <summary>The WBPP quality presets section below the PHD2 profiles panel. It saves as you go
+    /// through <c>MutateGeneral</c>, like the panel above it, so it is not an edit of this tab and
+    /// never stages anything for the save bar. Null hides the section.</summary>
+    public WbppPresetsViewModel? WbppPresets { get; }
 
     /// <summary>
     /// Every telescope name spec 12.7's PHD2 profile picker offers: the canonical names of
@@ -925,6 +932,8 @@ public sealed partial class EquipmentTabViewModel : ObservableObject, IDisposabl
         // singleton and outlives every tab built over it.
         _unfollowGeneralChanged?.Invoke();
         _unfollowGeneralChanged = null;
+
+        WbppPresets?.Dispose();
 
         _lifetime.Cancel();
         _lifetime.Dispose();

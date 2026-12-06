@@ -20,7 +20,7 @@ public sealed record QualityPanelFrame(WbppFrame Frame, FrameGrading? Grading);
 
 /// <summary>
 /// design-spec 12.13's quality filter: the chips toolbar and the verdict table. Five constraint
-/// chips with their lifecycle, the three eccentricity presets, the master switch, the tally line,
+/// chips with their lifecycle, each chip's rig-specific quick-fill presets, the master switch, the tally line,
 /// the baseline segment, and a sortable per-frame table with a per-row override. Port of
 /// <c>frontend/src/components/wbpp/WbppQualityPanel.tsx</c>.
 /// </summary>
@@ -159,6 +159,10 @@ public sealed partial class QualityPanelViewModel : ObservableObject, IDisposabl
     /// instead of sleeping. Normally <c>Task.Delay</c>.</param>
     /// <param name="logger">Optional. A failed settings write is logged at warning, never rethrown
     /// onto the UI thread.</param>
+    /// <param name="presets">The quick-fill presets already resolved for this rig by
+    /// <c>QualityPresets.Resolve</c>, per metric. A metric with no key shows no preset buttons;
+    /// null is none at all. The panel never reads the sources (typed values, history) itself, so it
+    /// names no JSON and no Data-layer type.</param>
     /// <remarks>There is no UI-thread post seam here, unlike every other view-model that writes:
     /// nothing in this panel marshals, because every publish it performs already runs on the thread
     /// the edit came in on, and the one pool-thread step writes no binding.</remarks>
@@ -169,7 +173,8 @@ public sealed partial class QualityPanelViewModel : ObservableObject, IDisposabl
         Func<Func<GeneralSettings, GeneralSettings>, GeneralSettings> mutateGeneral,
         Action<IReadOnlyCollection<Guid>>? excludedChanged = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IReadOnlyDictionary<WbppMetric, IReadOnlyList<ResolvedPreset>>? presets = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
         ArgumentNullException.ThrowIfNull(getGeneral);
@@ -182,7 +187,13 @@ public sealed partial class QualityPanelViewModel : ObservableObject, IDisposabl
         _logger = logger ?? NullLogger.Instance;
         _saveWindow = new Debouncer(_lifetime.Token, delay ?? Task.Delay, SaveWindow);
 
-        Chips = [.. MetricOrder.Select(metric => new ConstraintChipViewModel(metric, OnChipEdited))];
+        Chips =
+        [
+            .. MetricOrder.Select(metric => new ConstraintChipViewModel(
+                metric,
+                OnChipEdited,
+                presets is not null && presets.TryGetValue(metric, out var cells) ? cells : null)),
+        ];
         Columns = BuildColumns();
         _rows = [.. frames.Select((entry, index) => new VerdictRowViewModel(entry.Frame, index, OnRowToggled))];
         Rows = [];

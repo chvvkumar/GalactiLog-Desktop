@@ -412,6 +412,12 @@ public static class AppHost
             serviceProvider.GetRequiredService<DatabaseConnectionString>(),
             serviceProvider.GetRequiredService<AliasMapCache>(),
             serviceProvider.GetRequiredService<RigBaselinesCache>()));
+        // The whole-library history behind the WBPP quality chips' quick-fill presets, and the
+        // library's rig list for Settings' rig picker. Per call, no cache; same shape as the
+        // queries above.
+        builder.Services.AddSingleton(serviceProvider => new RigPresetHistoryQuery(
+            serviceProvider.GetRequiredService<DatabaseConnectionString>(),
+            serviceProvider.GetRequiredService<AliasMapCache>()));
         // Spec 12.13's Export for stacking (Phase 16 Task 2), issued once per page open and never
         // per night: it reads the selected nights' frame paths and builds the contamination index
         // over the whole catalogue in one round trip. The connection-string argument shape every
@@ -1788,15 +1794,29 @@ public static class AppHost
                     // own slot. The page resolves the rig and holds the frames and their gradings;
                     // this lambda is the one place the two shapes meet, and it is here rather than
                     // on either view-model so neither has to name a type the other declares.
-                    createQualityPanel: (frames, gradings, rigKey, excludedChanged) => new QualityPanelViewModel(
-                        [.. frames.Select(frame => new QualityPanelFrame(
-                            frame,
-                            gradings.TryGetValue(frame.ImageId, out var grading) ? grading : null))],
-                        rigKey,
-                        settingsStore.GetGeneral,
-                        settingsStore.MutateGeneral,
-                        excludedChanged,
-                        logger: serviceProvider.GetRequiredService<ILogger<QualityPanelViewModel>>()),
+                    // The quick-fill presets are resolved here too, from the typed values, the source
+                    // mode and the rig history the page read off the UI thread, so the panel parses
+                    // no settings JSON and names no Data type.
+                    createQualityPanel: (frames, gradings, rigKey, history, excludedChanged) =>
+                    {
+                        var general = settingsStore.GetGeneral();
+                        return new QualityPanelViewModel(
+                            [.. frames.Select(frame => new QualityPanelFrame(
+                                frame,
+                                gradings.TryGetValue(frame.ImageId, out var grading) ? grading : null))],
+                            rigKey,
+                            settingsStore.GetGeneral,
+                            settingsStore.MutateGeneral,
+                            excludedChanged,
+                            logger: serviceProvider.GetRequiredService<ILogger<QualityPanelViewModel>>(),
+                            presets: QualityPresets.Resolve(
+                                WbppSettingsRead.ReadPresetSource(general.WbppPresetSourceDocument),
+                                WbppSettingsRead.ReadPresetsByRig(general.WbppQualityPresetsByRigDocument).For(rigKey),
+                                history));
+                    },
+                    readRigHistory: (rig, filters) => serviceProvider
+                        .GetRequiredService<RigPresetHistoryQuery>()
+                        .Read(rig.Telescope, rig.Camera, filters),
                     logger: serviceProvider.GetRequiredService<ILogger<WbppExportViewModel>>()));
 
         // Spec 12.13's in-app stacking copy: one for the process, so a copy outlives the export
@@ -2131,7 +2151,16 @@ public static class AppHost
                 phd2Profiles: phd2Profiles,
                 // Spec 12.15's third write: a telescope or camera rename moves every stored
                 // rig_label, and the repository reads and splits the labels itself.
-                rewriteRigLabels: serviceProvider.GetRequiredService<CustomColumnRepository>().RewriteRigLabels);
+                rewriteRigLabels: serviceProvider.GetRequiredService<CustomColumnRepository>().RewriteRigLabels,
+                // The WBPP quality presets section: typed values and the source choice, saved as
+                // you go through MutateGeneral, with the rig history read once per rig change.
+                wbppPresets: new WbppPresetsViewModel(
+                    settingsStore.GetGeneral,
+                    settingsStore.MutateGeneral,
+                    () => serviceProvider.GetRequiredService<RigPresetHistoryQuery>().ListRigs(),
+                    (telescope, camera) => serviceProvider.GetRequiredService<RigPresetHistoryQuery>()
+                        .ReadAllFilters(telescope, camera),
+                    logger: serviceProvider.GetRequiredService<ILogger<WbppPresetsViewModel>>()));
 
             if (tab.PendingLoad is { } pendingTabLoad)
             {
@@ -3148,6 +3177,9 @@ public static class AppHost
             WbppStagingPathDocument = null,
             WbppExclusionsDocument = null,
             WbppQualityByRigDocument = null,
+            // The quality chips' quick-fill presets and their source mode: export page settings too.
+            WbppQualityPresetsByRigDocument = null,
+            WbppPresetSourceDocument = null,
             // Written by the telemetry sender once a day; feeds no derived data.
             TelemetryLastSent = null,
             // The telemetry decision keys: read only by the sender and the builder.

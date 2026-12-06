@@ -521,6 +521,17 @@ public static class HelpTopics
             + "re-check of your frames in the background, which can bring previously unreachable "
             + "guiding data onto the nights it belongs to."),
 
+        new("settings.equipment.wbpp-presets", "WBPP quality presets",
+            "The Strict, Balanced and Relaxed buttons in the WBPP export's quality filter fill a "
+            + "limit when you press one, and are never applied automatically. Values typed here "
+            + "win, cell by cell. A blank cell falls back to this rig's history: the median plus "
+            + "1.5, 3 or 4.5 MAD (median absolute deviation) per filter, taking the loosest of the "
+            + "filters in the export, for filters with at least 50 measured frames over at least 3 "
+            + "nights. Ecc then falls back to 0.55, 0.65 and 0.75. Stars has typed values only and "
+            + "is applied as at least, so Strict is the highest number. HFR is in pixels, FWHM "
+            + "and guiding RMS in arcseconds. History only knows the frames in this catalogue, so "
+            + "type values if it does not hold the rig's normal nights."),
+
         new("settings.maintenance", "Maintenance actions",
             "Repair and rebuild actions over the catalogue: Rebuild targets, Retry unresolved "
             + "names, Smart rebuild, Catalog identity backfill, Reference thumbnails, Frame "
@@ -852,8 +863,9 @@ public static class HelpTopics
         new("export.quality", "Quality filter",
             "Enable filters turns the chips on; each chip is an absolute limit you type, judged "
             + "per light frame on the metrics that frame carries. Type a limit with a decimal "
-            + "point, such as 3.5, whatever your regional format; the eccentricity chip offers "
-            + "the presets Strict 0.55, Balanced 0.65 and Relaxed 0.75. A limit on a metric a "
+            + "point, such as 3.5, whatever your regional format; each chip can offer Strict, "
+            + "Balanced and Relaxed presets for this rig, and the glyph beside the chips says where "
+            + "they come from. A limit on a metric a "
             + "frame does not carry is skipped, never failed, so a guiding limit keeps unguided "
             + "frames; a frame carrying none of the limited metrics reads Unmeasured and is not "
             + "copied, and the Copy box on its row copies one anyway or leaves out one that "
@@ -861,6 +873,16 @@ public static class HelpTopics
             + "and decide nothing: the limits alone decide the verdict. The limits are remembered "
             + "per rig, and the tally counts every light frame of the checked nights, a wider set "
             + "than the review step's totals."),
+
+        new("export.quality-presets", "Quality presets",
+            "The Strict, Balanced and Relaxed buttons on a chip fill in a limit when you click "
+            + "one; nothing is applied for you. For this rig the figures you typed in Settings, "
+            + "Equipment come first. Otherwise they come from the rig's history as the median "
+            + "plus 1.5, 3 and 4.5 MAD, using the loosest of the filters in this export, and a "
+            + "filter counts only with at least 50 measured frames over 3 nights. Eccentricity "
+            + "otherwise falls back to 0.55, 0.65 and 0.75, and a chip with no figure shows no "
+            + "buttons. HFR is in pixels, FWHM and RMS in arcseconds, and Settings, Equipment "
+            + "is where you change which source is used."),
 
         new("export.settings", "Settings",
             "The staging folder is where the copy lands; type it or Browse to it, because "

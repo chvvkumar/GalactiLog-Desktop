@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:GalactiLog.App.Controls"
              xmlns:settings="using:GalactiLog.App.ViewModels.Settings"
+             xmlns:t="using:GalactiLog.App.Controls.Table"
              x:Class="GalactiLog.App.Views.Settings.EquipmentTabView"
              x:Name="Root"
              x:DataType="settings:EquipmentTabViewModel">
@@ -14,6 +15,15 @@
        still holds and now holds in one place: the base background is a style setter and never an
        inline attribute, because an inline value is a LocalValue and always outranks a setter,
        which is what made the selected pill never highlight before that fix. -->
+  <UserControl.Resources>
+    <t:TableColumns x:Key="WbppPresetCols" Id="WbppPresetCols">
+      <t:TableColumn Key="metric" Width="150" />
+      <t:TableColumn Key="strict" Width="92" />
+      <t:TableColumn Key="balanced" Width="92" />
+      <t:TableColumn Key="relaxed" Width="92" />
+      <t:TableColumn Key="hint" Width="*" />
+    </t:TableColumns>
+  </UserControl.Resources>
   <ScrollViewer>
     <StackPanel Spacing="16">
       <TextBlock x:Name="LoadFailedText"
@@ -281,6 +291,143 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- The WBPP quality presets: the values behind the export window's Strict, Balanced and
+           Relaxed buttons. Like the PHD2 panel above, it saves as you go through MutateGeneral and
+           stages nothing for the save bar. Hidden while WbppPresets is null. A blank cell is not
+           set; an entry that does not parse stays on screen under an error callout and is not
+           saved. Every colour is a theme token and nothing here sets FontSize. -->
+      <Border x:Name="WbppPresetsSection"
+              Classes="card"
+              IsVisible="{Binding #Root.((settings:EquipmentTabViewModel)DataContext).WbppPresets, Converter={x:Static ObjectConverters.IsNotNull}}"
+              DataContext="{Binding WbppPresets}">
+        <StackPanel Spacing="10" x:DataType="settings:WbppPresetsViewModel">
+          <Border Classes="rule" Padding="0,0,0,6">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Classes="t-label section" Text="WBPP quality presets" VerticalAlignment="Center" />
+              <controls:HelpButton Topic="settings.equipment.wbpp-presets" />
+            </StackPanel>
+          </Border>
+
+          <TextBlock x:Name="WbppPresetsLoadFailedText"
+                     Text="{Binding LoadFailedMessage}"
+                     IsVisible="{Binding LoadFailed}"
+                     Classes="t-caption" />
+
+          <ContentControl Classes="callout error inline"
+                          IsVisible="{Binding HasErrorMessage}">
+            <TextBlock x:Name="WbppPresetsErrorText"
+                       Text="{Binding ErrorMessage}"
+                       TextWrapping="Wrap"
+                       Classes="t-caption" />
+          </ContentControl>
+
+          <StackPanel Spacing="2">
+            <TextBlock Classes="t-label" Text="Source" />
+            <ComboBox x:Name="WbppSourceBox"
+                      Width="200"
+                      AutomationProperties.Name="Preset source"
+                      ItemsSource="{Binding Sources}"
+                      SelectedItem="{Binding SelectedSource, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="settings:PresetSourceOption">
+                  <TextBlock Text="{Binding Label}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock x:Name="WbppSourceDescriptionText"
+                       Text="{Binding SourceDescription}"
+                       TextWrapping="Wrap"
+                       Classes="t-caption" />
+          </StackPanel>
+
+          <TextBlock x:Name="WbppPresetsEmptyText"
+                     Text="{x:Static settings:WbppPresetsViewModel.EmptyStateMessage}"
+                     IsVisible="{Binding IsEmpty}"
+                     TextWrapping="Wrap"
+                     Classes="t-caption" />
+
+          <StackPanel x:Name="WbppPresetsTable" Spacing="8" IsVisible="{Binding HasRigs}">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="t-label" Text="Rig" />
+              <ComboBox x:Name="WbppRigBox"
+                        MinWidth="260"
+                        AutomationProperties.Name="Rig"
+                        ItemsSource="{Binding Rigs}"
+                        SelectedItem="{Binding SelectedRig, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate DataType="settings:WbppPresetRigOption">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+
+            <t:TableRow x:Name="WbppPresetsHeaderRow"
+                        Kind="Header"
+                        Columns="{StaticResource WbppPresetCols}">
+              <TextBlock t:TableRow.Col="metric" Text="Metric" />
+              <TextBlock t:TableRow.Col="strict" Text="Strict" />
+              <TextBlock t:TableRow.Col="balanced" Text="Balanced" />
+              <TextBlock t:TableRow.Col="relaxed" Text="Relaxed" />
+              <TextBlock t:TableRow.Col="hint" Text="History" />
+            </t:TableRow>
+
+            <ItemsControl x:Name="WbppPresetsRows" Classes="table" ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="settings:WbppPresetRowViewModel">
+                  <StackPanel>
+                    <t:TableRow Columns="{StaticResource WbppPresetCols}">
+                      <StackPanel t:TableRow.Col="metric" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}"
+                                   Foreground="{DynamicResource ColorTextPrimary}" />
+                        <TextBlock Text="{Binding Note}"
+                                   IsVisible="{Binding HasNote}"
+                                   TextWrapping="Wrap"
+                                   Classes="t-caption" />
+                      </StackPanel>
+                      <TextBox t:TableRow.Col="strict"
+                               HorizontalAlignment="Stretch"
+                               AutomationProperties.Name="{Binding Name, StringFormat='{}{0} Strict'}"
+                               Background="{DynamicResource ColorBgInput}"
+                               Foreground="{DynamicResource ColorTextPrimary}"
+                               Text="{Binding Strict.Text, Mode=TwoWay}" />
+                      <TextBox t:TableRow.Col="balanced"
+                               HorizontalAlignment="Stretch"
+                               AutomationProperties.Name="{Binding Name, StringFormat='{}{0} Balanced'}"
+                               Background="{DynamicResource ColorBgInput}"
+                               Foreground="{DynamicResource ColorTextPrimary}"
+                               Text="{Binding Balanced.Text, Mode=TwoWay}" />
+                      <TextBox t:TableRow.Col="relaxed"
+                               HorizontalAlignment="Stretch"
+                               AutomationProperties.Name="{Binding Name, StringFormat='{}{0} Relaxed'}"
+                               Background="{DynamicResource ColorBgInput}"
+                               Foreground="{DynamicResource ColorTextPrimary}"
+                               Text="{Binding Relaxed.Text, Mode=TwoWay}" />
+                      <StackPanel t:TableRow.Col="hint" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding HintText}"
+                                   IsVisible="{Binding HasHintText}"
+                                   TextWrapping="Wrap"
+                                   Classes="t-caption" />
+                        <TextBlock Text="{Binding DefaultText}"
+                                   IsVisible="{Binding HasDefaultText}"
+                                   TextWrapping="Wrap"
+                                   Classes="t-caption" />
+                      </StackPanel>
+                    </t:TableRow>
+                    <ContentControl Classes="callout error inline"
+                                    IsVisible="{Binding HasErrorText}">
+                      <TextBlock Text="{Binding ErrorText}"
+                                 TextWrapping="Wrap"
+                                 Classes="t-caption" />
+                    </ContentControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </StackPanel>
       </Border>
 

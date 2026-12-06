@@ -110,7 +110,8 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
     private readonly AppWriter _appWriter;
     private readonly Func<string, Task> _copyText;
     private readonly Func<IReadOnlyList<WbppFrame>, IReadOnlyDictionary<Guid, FrameGrading>, string,
-        Action<IReadOnlyCollection<Guid>>, object>? _createQualityPanel;
+        IReadOnlyList<FilterHistory>, Action<IReadOnlyCollection<Guid>>, object>? _createQualityPanel;
+    private readonly Func<RigGroup, IReadOnlyCollection<string?>, IReadOnlyList<FilterHistory>>? _readRigHistory;
     private readonly Action<Action> _post;
     private readonly ILogger _logger;
     private readonly Func<string, IReadOnlyList<string>?>? _listSubfolders;
@@ -168,8 +169,15 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
     /// <c>BeginExport</c> (W4, the user's explicit yes on 2026-09-20).</param>
     /// <param name="copyText">Normally <c>ShellIntegration.CopyTextAsync</c>, for Copy
     /// script.</param>
-    /// <param name="createQualityPanel">The quality panel's factory. Null leaves the slot empty,
-    /// which means every frame is included and is what a build without Task 3b shows.</param>
+    /// <param name="createQualityPanel">The quality panel's factory, given the frames, their grades,
+    /// the rig key, the rig's library history (read off the UI thread, empty when unavailable) and
+    /// the excluded-ids callback. Null leaves the slot empty, which means every frame is included
+    /// and is what a build without Task 3b shows.</param>
+    /// <param name="readRigHistory">Normally <c>RigPresetHistoryQuery.Read</c> over the rig group's
+    /// canonical pair: the history rows of that rig for the given canonical filters. Called once
+    /// per page open, inside the load and so off the UI thread, for the rig of the selection's first
+    /// frame and the distinct filters of that rig's frames. Null, or a read that throws, gives an
+    /// empty history.</param>
     /// <param name="post">How to reach the UI thread. Defaults to <c>UiPost.Default</c>.</param>
     /// <param name="logger">Optional. A night that failed to load is logged and counted, never
     /// rethrown on the UI thread.</param>
@@ -194,12 +202,13 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
         AppWriter appWriter,
         Func<string, Task> copyText,
         Func<IReadOnlyList<WbppFrame>, IReadOnlyDictionary<Guid, FrameGrading>, string,
-            Action<IReadOnlyCollection<Guid>>, object>? createQualityPanel = null,
+            IReadOnlyList<FilterHistory>, Action<IReadOnlyCollection<Guid>>, object>? createQualityPanel = null,
         Action<Action>? post = null,
         ILogger? logger = null,
         Func<string, IReadOnlyList<string>?>? listSubfolders = null,
         Func<string, string, DateOnly, CancellationToken, IReadOnlyList<WbppFramePath>>? readForeignLights = null,
-        CalibrationWalk.Walker? walk = null)
+        CalibrationWalk.Walker? walk = null,
+        Func<RigGroup, IReadOnlyCollection<string?>, IReadOnlyList<FilterHistory>>? readRigHistory = null)
     {
         ArgumentNullException.ThrowIfNull(nights);
         ArgumentNullException.ThrowIfNull(readPaths);
@@ -219,6 +228,7 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
         _appWriter = appWriter;
         _copyText = copyText;
         _createQualityPanel = createQualityPanel;
+        _readRigHistory = readRigHistory;
         _post = post ?? UiPost.Default;
         _logger = logger ?? NullLogger.Instance;
         _listSubfolders = listSubfolders;
@@ -333,6 +343,10 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
             ContaminationIndex? catalogue = null;
             IReadOnlyDictionary<Guid, FrameKeys>? keys = null;
 
+            // Each rig label's own rig group from the nights' details (first one wins): the one
+            // source of the canonical pair the label was composed from, so none is re-composed here.
+            var rigGroups = new Dictionary<string, RigGroup>(StringComparer.Ordinal);
+
             try
             {
                 // One read per page open (W3), over every requested night at once. The result
@@ -388,6 +402,11 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
                     continue;
                 }
 
+                foreach (var rig in detail.Rigs ?? [])
+                {
+                    rigGroups.TryAdd(rig.Label, rig);
+                }
+
                 var light = byNight.TryGetValue(night, out var nightFrames) ? nightFrames : [];
                 foreach (var frame in LightFramesOnly(night, detail, light, gradings))
                 {
@@ -400,9 +419,54 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            _post(() => Publish(sessions, byNight, catalogue, keys, frames, gradings));
+            var history = ReadHistory(frames, rigGroups);
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _post(() => Publish(sessions, byNight, catalogue, keys, frames, gradings, history));
         },
             token);
+    }
+
+    /// <summary>
+    /// The library history behind the quality chips' presets, for the rig of the selection's first
+    /// frame (the frame <see cref="RigKey"/> is taken from) and the distinct filters of that rig's
+    /// frames. One full library pass, so it runs here on the load's own worker and never on the UI
+    /// thread; a read that fails is logged and reads as no history, which leaves the typed and fixed
+    /// presets standing.
+    /// </summary>
+    private IReadOnlyList<FilterHistory> ReadHistory(
+        IReadOnlyList<WbppFrame> frames,
+        IReadOnlyDictionary<string, RigGroup> rigGroups)
+    {
+        if (_readRigHistory is not { } read || _createQualityPanel is null || frames.Count == 0
+            || !rigGroups.TryGetValue(frames[0].Rig, out var rig))
+        {
+            return [];
+        }
+
+        var rigKey = frames[0].Rig;
+        var filters = new List<string?>();
+        foreach (var frame in frames)
+        {
+            if (string.Equals(frame.Rig, rigKey, StringComparison.Ordinal)
+                && !filters.Contains(frame.FilterUsed, StringComparer.OrdinalIgnoreCase))
+            {
+                filters.Add(frame.FilterUsed);
+            }
+        }
+
+        try
+        {
+            return read(rig, filters);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Reading the rig history for the export presets failed");
+            return [];
+        }
     }
 
     /// <summary>
@@ -474,7 +538,8 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
         ContaminationIndex? catalogue,
         IReadOnlyDictionary<Guid, FrameKeys>? keys,
         IReadOnlyList<WbppFrame> frames,
-        IReadOnlyDictionary<Guid, FrameGrading> gradings)
+        IReadOnlyDictionary<Guid, FrameGrading> gradings,
+        IReadOnlyList<FilterHistory> history)
     {
         if (_disposed)
         {
@@ -524,7 +589,7 @@ public sealed partial class WbppExportViewModel : ObservableObject, IDisposable
         // already settled. Null leaves it empty, which is the correct reading of "no filter".
         if (_createQualityPanel is { } create)
         {
-            QualityPanel = create(Frames, Gradings, RigKey, SetExcludedFrames);
+            QualityPanel = create(Frames, Gradings, RigKey, history, SetExcludedFrames);
         }
     }
 

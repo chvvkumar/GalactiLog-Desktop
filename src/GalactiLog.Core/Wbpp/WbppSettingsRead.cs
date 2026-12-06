@@ -88,6 +88,9 @@ public static class WbppSettingsRead
     private const string MetricMember = "metric";
     private const string OpMember = "op";
     private const string ValueMember = "value";
+    private const string StrictMember = "strict";
+    private const string BalancedMember = "balanced";
+    private const string RelaxedMember = "relaxed";
 
     // The Python's DEFAULT_EXCLUSIONS, verbatim and in its order (spec 5.8.1). One Task 3a case
     // pins this list against ScriptGenerator.DefaultExclusions, which is the generator's own copy,
@@ -243,6 +246,118 @@ public static class WbppSettingsRead
             (writer, key) => WriteEntry(writer, key, state));
     }
 
+    /// <summary>The stored <c>wbpp_quality_presets_by_rig</c> map: an object keyed by rig key whose
+    /// entries are objects keyed by metric literal (<c>hfr</c>, <c>ecc</c>, <c>fwhm</c>,
+    /// <c>stars</c>, <c>rms</c>) holding <c>strict</c>, <c>balanced</c> and <c>relaxed</c> numbers or
+    /// nulls. Total: anything that is not an object reads as an empty map. Degradation is per cell,
+    /// so a rig entry that is not an object, a metric this build does not know, a step that is not
+    /// a number, null or not a valid value for the metric (<see cref="QualityPresets.IsValidEntered"/>)
+    /// is dropped and nothing else is, and a rig or metric left with no value is omitted.</summary>
+    public static WbppPresetsByRig ReadPresetsByRig(JsonElement? stored)
+    {
+        var rigs = new Dictionary<string, RigPresets>(StringComparer.Ordinal);
+        if (stored is not { ValueKind: JsonValueKind.Object } document)
+        {
+            return new WbppPresetsByRig(rigs);
+        }
+
+        foreach (var property in document.EnumerateObject())
+        {
+            if (NameOf(property) is not { } rig || property.Value.ValueKind is not JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var metrics = new Dictionary<WbppMetric, PresetLadder>();
+            foreach (var metricProperty in property.Value.EnumerateObject())
+            {
+                if (NameOf(metricProperty) is not { } name
+                    || ParseMetric(name) is not { } metric
+                    || metricProperty.Value.ValueKind is not JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var ladder = new PresetLadder(
+                    ReadStep(metricProperty.Value, StrictMember, metric),
+                    ReadStep(metricProperty.Value, BalancedMember, metric),
+                    ReadStep(metricProperty.Value, RelaxedMember, metric));
+                if (!ladder.IsEmpty)
+                {
+                    metrics[metric] = ladder;
+                }
+            }
+
+            if (metrics.Count > 0)
+            {
+                rigs[rig] = new RigPresets(metrics);
+            }
+        }
+
+        return new WbppPresetsByRig(rigs);
+    }
+
+    /// <summary>The stored <c>wbpp_quality_presets_by_rig</c> document with only the given rig's
+    /// entry replaced, added, or removed when <paramref name="presets"/> holds no valid value. Every
+    /// other rig is carried through as its original raw JSON. The key is normalised like
+    /// <see cref="WriteQualityForRig"/>'s. Invalid values in <paramref name="presets"/> are written
+    /// as null rather than stored, so what is stored always reads back.</summary>
+    public static JsonElement WritePresetsForRig(JsonElement? stored, string? rigKey, RigPresets presets)
+    {
+        ArgumentNullException.ThrowIfNull(presets);
+
+        var metrics = new List<(WbppMetric Metric, double?[] Steps)>();
+        foreach (var metric in Enum.GetValues<WbppMetric>())
+        {
+            var ladder = presets.For(metric);
+            double?[] steps =
+            [
+                Valid(metric, ladder.Strict),
+                Valid(metric, ladder.Balanced),
+                Valid(metric, ladder.Relaxed),
+            ];
+            if (steps.Any(step => step is not null))
+            {
+                metrics.Add((metric, steps));
+            }
+        }
+
+        return ReplaceEntry(
+            stored,
+            WbppQualityByRig.NormaliseKey(rigKey),
+            StringComparison.Ordinal,
+            metrics.Count == 0
+                ? null
+                : (writer, key) =>
+                {
+                    writer.WritePropertyName(key);
+                    writer.WriteStartObject();
+                    foreach (var (metric, steps) in metrics)
+                    {
+                        writer.WritePropertyName(MetricLiteral(metric));
+                        writer.WriteStartObject();
+                        WriteStep(writer, StrictMember, steps[0]);
+                        WriteStep(writer, BalancedMember, steps[1]);
+                        WriteStep(writer, RelaxedMember, steps[2]);
+                        writer.WriteEndObject();
+                    }
+
+                    writer.WriteEndObject();
+                });
+    }
+
+    /// <summary>The stored <c>wbpp_preset_source</c> mode: <c>automatic</c>, <c>entered</c> or
+    /// <c>history</c>. An absent key, a non-string, an unreadable string and any other literal all
+    /// read as <see cref="PresetSourceMode.Automatic"/>.</summary>
+    public static PresetSourceMode ReadPresetSource(JsonElement? stored)
+        => stored is { ValueKind: JsonValueKind.String } element
+            ? QualityPresets.ParseSource(TextOf(element))
+            : PresetSourceMode.Automatic;
+
+    /// <summary>The document a writer stores for <c>wbpp_preset_source</c>.</summary>
+    public static JsonElement WritePresetSource(PresetSourceMode mode)
+        => JsonSerializer.SerializeToElement(QualityPresets.ToStored(mode));
+
     /// <summary>The document a writer stores for <c>wbpp_default_os</c>: the literal as a JSON
     /// string.</summary>
     public static JsonElement WriteDefaultOs(string literal)
@@ -310,6 +425,29 @@ public static class WbppSettingsRead
 
         writer.WriteEndArray();
         writer.WriteEndObject();
+    }
+
+    private static double? ReadStep(JsonElement ladder, string member, WbppMetric metric)
+        => ladder.TryGetProperty(member, out var element)
+            && element.ValueKind is JsonValueKind.Number
+            && element.TryGetDouble(out var number)
+            && QualityPresets.IsValidEntered(metric, number)
+                ? number
+                : null;
+
+    private static double? Valid(WbppMetric metric, double? value)
+        => value is { } number && QualityPresets.IsValidEntered(metric, number) ? number : null;
+
+    private static void WriteStep(Utf8JsonWriter writer, string member, double? value)
+    {
+        if (value is { } number)
+        {
+            writer.WriteNumber(member, number);
+        }
+        else
+        {
+            writer.WriteNull(member);
+        }
     }
 
     private static WbppQualityState ReadState(JsonElement value)
