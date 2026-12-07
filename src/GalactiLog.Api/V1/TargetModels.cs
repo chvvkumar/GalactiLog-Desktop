@@ -25,6 +25,14 @@ public sealed record V1TargetPage
     public required int Page { get; init; }
     public required int PageSize { get; init; }
     public required int Total { get; init; }
+
+    /// <summary>The web's <c>totals_scope</c>: <c>all_frames</c> when each target's totals cover
+    /// all its frames, <c>matching_frames</c> when a night window narrowed them to the frames in
+    /// it.</summary>
+    public string TotalsScope { get; init; } = AllFrames;
+
+    public const string AllFrames = "all_frames";
+    public const string MatchingFrames = "matching_frames";
 }
 
 public sealed record V1TargetDetail : V1TargetSummary
@@ -47,6 +55,40 @@ public sealed record V1TargetDetail : V1TargetSummary
     public string? CatalogDescription { get; init; }
     public string? CatalogNotes { get; init; }
     public string? Notes { get; init; }
+
+    /// <summary>A desktop addition the web does not have: the integration split by canonical
+    /// telescope, camera and filter, so one rig's totals can be told from another's. The
+    /// entries' seconds and frames sum to the target's totals.</summary>
+    public IReadOnlyList<V1RigTotal>? RigTotals { get; init; }
+
+    // Desktop additions, not in the web's v1: the integration the app's frame grade keeps. A
+    // frame counts unless its row score falls in the reject band, so an ungraded frame counts.
+
+    /// <summary>Seconds of every frame not graded reject.</summary>
+    public double? UsableIntegrationSeconds { get; init; }
+
+    /// <summary>The count of frames not graded reject.</summary>
+    public int? UsableFrames { get; init; }
+
+    /// <summary>Seconds of frames not graded reject per filter, keyed as
+    /// <see cref="V1TargetSummary.FilterTotals"/> is.</summary>
+    public IReadOnlyDictionary<string, double>? UsableFilterTotals { get; init; }
+
+    /// <summary>The count of frames not graded reject per filter, keyed as
+    /// <see cref="V1TargetSummary.FilterTotals"/> is.</summary>
+    public IReadOnlyDictionary<string, int>? UsableFilterFrames { get; init; }
+}
+
+/// <summary>A target's light frames on one telescope, camera and filter. Each name is the
+/// canonical one, as the target's equipment and filter totals name it, or null where the frames
+/// record none.</summary>
+public sealed record V1RigTotal
+{
+    public string? Telescope { get; init; }
+    public string? Camera { get; init; }
+    public string? Filter { get; init; }
+    public required double IntegrationSeconds { get; init; }
+    public required int Frames { get; init; }
 }
 
 public sealed record V1SessionSummary
@@ -134,6 +176,34 @@ public sealed record V1Frame
     public double? AmbientTemp { get; init; }
     public double? Humidity { get; init; }
     public double? CloudCover { get; init; }
+
+    // Not in the web's Frame: the desktop's additions, so a client can tell framings apart.
+
+    /// <summary>Degrees, 0 to 360: the pointing the capture software wrote in the header
+    /// (<c>RA</c>, else <c>OBJCTRA</c>), stored as written. Not a plate solve and not
+    /// precessed.</summary>
+    public double? RaDeg { get; init; }
+
+    /// <summary>Degrees, -90 to 90 (<c>DEC</c>, else <c>OBJCTDEC</c>), as <see cref="RaDeg"/>.</summary>
+    public double? DecDeg { get; init; }
+
+    /// <summary>Degrees: the rotator's mechanical angle, not the sky position angle. Null
+    /// without a rotator.</summary>
+    public double? RotatorPosition { get; init; }
+
+    /// <summary>The mount's pier side as the capture software recorded it (for example
+    /// <c>East</c> or <c>West</c>).</summary>
+    public string? PierSide { get; init; }
+
+    // Desktop additions, not in the web's v1: the grade the app's frame table shows.
+
+    /// <summary>The band of <see cref="GradeScore"/>: <c>better</c>, <c>neutral</c>,
+    /// <c>watch</c> or <c>reject</c>; null when the frame is ungraded.</summary>
+    public string? GradeBand { get; init; }
+
+    /// <summary>The row score, 0 to 100, higher is better; null when the frame is
+    /// ungraded.</summary>
+    public double? GradeScore { get; init; }
 }
 
 public sealed record V1FramePage

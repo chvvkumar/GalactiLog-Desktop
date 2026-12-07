@@ -191,7 +191,7 @@ public sealed partial class StatisticsViewModel : ObservableObject, IDisposable,
             StatsChartOrientation.Column,
             "No equipment data available");
         IngestHistoryChart = new StatsBarChartViewModel(
-            "Ingest history",
+            "Import history",
             StatsChartOrientation.Column,
             "No scans recorded.");
 

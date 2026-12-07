@@ -19,6 +19,16 @@ public interface ILibraryApi
     /// </summary>
     Task<IReadOnlyList<V1Night>> ListNightsBetweenAsync(DateOnly? from, DateOnly? to, CancellationToken ct);
 
+    /// <summary>
+    /// What each rig captured on each of the given nights, keyed by the night written
+    /// <c>yyyy-MM-dd</c>: the night's light frames split by canonical telescope and camera, the
+    /// most integration first, each with its targets. The frames are the ones the night's
+    /// <see cref="V1Night"/> counts, so a night's rigs sum to its integration and frames. A night
+    /// with no light frame has no key. The REST route never asks for this.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<V1NightRig>>> ListNightRigsAsync(
+        IReadOnlyCollection<DateOnly> nights, CancellationToken ct);
+
     /// <summary>The slim library overview. <c>site</c> is null unless a latitude or a Bortle
     /// class is set.</summary>
     Task<V1StatsOverview> GetStatsAsync(CancellationToken ct);

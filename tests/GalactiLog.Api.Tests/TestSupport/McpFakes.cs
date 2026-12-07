@@ -80,7 +80,7 @@ internal sealed class McpFakeTargetsApi : ITargetsApi
             "session", targetId, date));
     }
 
-    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, CancellationToken ct)
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, CancellationToken ct)
     {
         RequireKnown(targetId);
         var first = (page - 1) * pageSize;
@@ -91,7 +91,20 @@ internal sealed class McpFakeTargetsApi : ITargetsApi
         ];
         return Task.FromResult(Record(
             new V1FramePage { Items = items, Page = page, PageSize = pageSize, Total = FrameTotal },
-            "frames", targetId, page, pageSize));
+            "frames", targetId, page, pageSize, nights));
+    }
+
+    // One frame of the chosen rig, so a test can see the filter was passed down and the page
+    // describes what was kept.
+    public Task<V1FramePage> ListFramesAsync(Guid targetId, int page, int pageSize, NightRange nights, FrameRigFilter rig, CancellationToken ct)
+    {
+        RequireKnown(targetId);
+        List<V1Frame> items = page == 1
+            ? [new V1Frame { Id = new Guid(1, 0, 0, new byte[8]).ToString(), Telescope = rig.Telescope, Camera = rig.Camera }]
+            : [];
+        return Task.FromResult(Record(
+            new V1FramePage { Items = items, Page = page, PageSize = pageSize, Total = 1 },
+            "frames_rig", targetId, page, pageSize, rig));
     }
 
     public Task<V1Export> ExportAsync(Guid targetId, IReadOnlyList<DateOnly>? sessions, CancellationToken ct)
@@ -170,6 +183,27 @@ internal sealed class McpFakeLibraryApi : ILibraryApi
             [.. Nights.Where(night => string.CompareOrdinal(night.Date, (from ?? DateOnly.MinValue).ToString("yyyy-MM-dd")) >= 0
                 && string.CompareOrdinal(night.Date, (to ?? DateOnly.MaxValue).ToString("yyyy-MM-dd")) <= 0)],
             "nights_between", from, to));
+
+    // One rig per night asked for that the fake has, carrying the whole night.
+    public Task<IReadOnlyDictionary<string, IReadOnlyList<V1NightRig>>> ListNightRigsAsync(
+        IReadOnlyCollection<DateOnly> nights, CancellationToken ct)
+    {
+        var asked = nights.Select(night => night.ToString("yyyy-MM-dd")).ToHashSet(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, IReadOnlyList<V1NightRig>> rigs = Nights
+            .Where(night => asked.Contains(night.Date))
+            .ToDictionary(
+                night => night.Date,
+                night => (IReadOnlyList<V1NightRig>)
+                [
+                    new V1NightRig
+                    {
+                        Telescope = "Esprit 100", Camera = "ASI2600MM", IntegrationSeconds = night.IntegrationSeconds, Frames = night.Frames,
+                        Targets = [new V1NightRigTarget { TargetId = McpFakeTargetsApi.Known.ToString(), Name = "M 31", IntegrationSeconds = night.IntegrationSeconds, Frames = night.Frames }],
+                    },
+                ],
+                StringComparer.Ordinal);
+        return Task.FromResult(Record(rigs, "night_rigs", nights));
+    }
 
     public Task<V1StatsOverview> GetStatsAsync(CancellationToken ct)
         => Task.FromResult(Record(

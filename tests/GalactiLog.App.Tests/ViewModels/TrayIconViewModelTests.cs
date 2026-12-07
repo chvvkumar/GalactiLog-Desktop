@@ -198,7 +198,7 @@ public class TrayIconViewModelTests
 
         harness.RaiseRunning(ScanTaskNames.Ingest);
 
-        Assert.Equal("GalactiLog - Ingesting", harness.ViewModel.ToolTipText);
+        Assert.Equal("GalactiLog - Importing", harness.ViewModel.ToolTipText);
 
         // The same text the status bar shows, from the same property, so the two cannot disagree.
         Assert.EndsWith(harness.StatusBar.StateText, harness.ViewModel.ToolTipText, StringComparison.Ordinal);
@@ -274,7 +274,7 @@ public class TrayIconViewModelTests
 
         // The coordinator's pending follow-up run means a notice can land while a scan is already
         // running again. What the application is doing now wins.
-        Assert.Equal("GalactiLog - Ingesting", harness.ViewModel.ToolTipText);
+        Assert.Equal("GalactiLog - Importing", harness.ViewModel.ToolTipText);
     }
 
     [Fact]

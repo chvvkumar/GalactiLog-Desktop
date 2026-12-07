@@ -63,6 +63,18 @@ public sealed class ScanWriter
     public int Failed { get; private set; }
     public int SkippedCalibration { get; private set; }
 
+    /// <summary>How many rejected files <see cref="Rejections"/> keeps. Every rejection is still
+    /// counted in <see cref="Failed"/> and written as a <c>file_rejected</c> activity event; this
+    /// only bounds what a run carries in memory for its completion summary.</summary>
+    public const int RejectionCap = 100;
+
+    private readonly List<ScanFileFailure> _rejections = [];
+
+    /// <summary>The files this run could not import and why, in the order they were met, up to
+    /// <see cref="RejectionCap"/>. Read by the coordinator after RunAsync completes, like the
+    /// counters above.</summary>
+    public IReadOnlyList<ScanFileFailure> Rejections => _rejections;
+
     // True once a transient network failure has tripped the breaker in this run.
     public bool OnlineResolutionDisabled => _onlineDisabled;
 
@@ -95,6 +107,12 @@ public sealed class ScanWriter
                 {
                     case ParsedRecordKind.Rejected:
                         Failed++;
+                        if (_rejections.Count < RejectionCap)
+                        {
+                            _rejections.Add(new ScanFileFailure(
+                                record.FilePath, record.FileName, record.RejectionReason ?? ""));
+                        }
+
                         EmitActivity("scan", "warning", "file_rejected",
                             $"Rejected {record.FileName}: {record.RejectionReason}",
                             new { path = record.FilePath, reason = record.RejectionReason });

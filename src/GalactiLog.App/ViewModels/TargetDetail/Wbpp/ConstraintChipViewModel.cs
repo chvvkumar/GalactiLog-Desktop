@@ -12,36 +12,67 @@ namespace GalactiLog.App.ViewModels.TargetDetail.Wbpp;
 /// ones on <see cref="ConstraintChipViewModel"/> and no third is ever built.</remarks>
 public sealed record ComparatorOption(ConstraintOp Op, string Label);
 
-/// <summary>One of the eccentricity chip's three quick-fill thresholds (spec 12.13: Strict 0.55,
-/// Balanced 0.65, Relaxed 0.75). <see cref="IsActive"/> is the lit state, which is true only while
-/// the chip's value equals <see cref="Value"/> <b>and</b> its comparator is
-/// <see cref="ConstraintOp.AtMost"/>.</summary>
-public sealed partial class PresetOptionViewModel(string label, double value) : ObservableObject
+/// <summary>One of a chip's quick-fill thresholds, resolved by <c>QualityPresets.Resolve</c> from the
+/// rig's typed values, the rig's history or, for eccentricity, the fixed default.
+/// <see cref="IsActive"/> is the lit state, which is true only while the chip's value equals
+/// <see cref="Value"/> <b>and</b> its comparator is the one the metric's polarity implies
+/// (<see cref="ConstraintOp.AtMost"/>, or <see cref="ConstraintOp.AtLeast"/> for detected stars).</summary>
+public sealed partial class PresetOptionViewModel : ObservableObject
 {
-    /// <summary>The preset's own name, declared by the panel rather than by Core: the figures come
-    /// from <c>QualityFilter.EccentricityPresets</c> and the words from spec 12.13.</summary>
-    public string Label { get; } = label;
+    private static readonly IReadOnlyList<string> StepLabels = ["Strict", "Balanced", "Relaxed"];
+
+    /// <param name="metric">The metric the preset belongs to, which fixes the decimals its figure
+    /// prints at.</param>
+    /// <param name="preset">The resolved cell: rung, value and origin.</param>
+    public PresetOptionViewModel(WbppMetric metric, ResolvedPreset preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+
+        Label = StepLabels[(int)preset.Step];
+        Value = preset.Value;
+        Origin = preset.Origin;
+        ValueText = QualityFilter.Format(metric, preset.Value);
+        Caption = Label + " " + ValueText;
+        Tooltip = TooltipFor(preset);
+    }
+
+    /// <summary>The preset's own name, Strict, Balanced or Relaxed, from its rung.</summary>
+    public string Label { get; }
 
     /// <summary>The threshold this preset sets.</summary>
-    public double Value { get; } = value;
+    public double Value { get; }
 
-    /// <summary>The figure as the chip prints it, at eccentricity's own two decimals and in
-    /// invariant culture.</summary>
-    public string ValueText { get; } = QualityFilter.Format(WbppMetric.Ecc, value);
+    /// <summary>Where the value came from.</summary>
+    public PresetOrigin Origin { get; }
 
-    /// <summary>What the preset button reads: spec 12.13's own phrasing of the three, "Strict 0.55,
-    /// Balanced 0.65 and Relaxed 0.75", one preset at a time.</summary>
-    public string Caption { get; } = label + " " + QualityFilter.Format(WbppMetric.Ecc, value);
+    /// <summary>The figure as the chip prints it, at the metric's own decimals and in invariant
+    /// culture.</summary>
+    public string ValueText { get; }
+
+    /// <summary>What the preset button reads: the label and the figure, "Strict 0.55".</summary>
+    public string Caption { get; }
+
+    /// <summary>The button's tooltip, naming the origin of the figure.</summary>
+    public string Tooltip { get; }
 
     /// <summary>Whether this preset is the chip's current value and comparator pair.</summary>
     [ObservableProperty]
     private bool _isActive;
+
+    private static string TooltipFor(ResolvedPreset preset) => preset.Origin switch
+    {
+        PresetOrigin.Entered => "Entered in Settings",
+        PresetOrigin.History => string.Create(
+            CultureInfo.InvariantCulture,
+            $"From this rig's history: median + {QualityPresets.MultiplierOf(preset.Step):0.#} MAD across the filters in this export"),
+        _ => "Default",
+    };
 }
 
 /// <summary>
 /// One metric chip of spec 12.13's quality filter toolbar: ghost, held or active, with the
-/// comparator select, the numeric threshold, the three eccentricity presets and the button that
-/// disables the constraint without deleting it. Port of the per-metric arm of
+/// comparator select, the numeric threshold, the rig's quick-fill presets (up to three, none when
+/// the metric has nothing to offer) and the button that disables the constraint without deleting it. Port of the per-metric arm of
 /// <c>frontend/src/components/wbpp/WbppQualityPanel.tsx</c>'s chip row.
 /// </summary>
 /// <remarks>
@@ -79,8 +110,6 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
         new(ConstraintOp.AtLeast, "at least"),
     ];
 
-    private static readonly IReadOnlyList<string> PresetLabels = ["Strict", "Balanced", "Relaxed"];
-
     private readonly Action<ConstraintChipViewModel> _edited;
 
     // True while Adopt is writing the stored entry into the bound properties, so re-seeding a chip
@@ -91,7 +120,13 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
     /// freshly added constraint carries (<c>QualityFilter.EmptyConstraintFor</c>).</param>
     /// <param name="edited">Raised once per user edit, on the UI thread. The panel rebuilds its
     /// constraint list and re-runs the verdict pass from it.</param>
-    public ConstraintChipViewModel(WbppMetric metric, Action<ConstraintChipViewModel> edited)
+    /// <param name="presets">This metric's resolved quick-fill cells, in strict, balanced, relaxed
+    /// order and possibly fewer than three. Null or empty leaves the chip without preset buttons.
+    /// The chip never resolves them itself: the sources are the host's.</param>
+    public ConstraintChipViewModel(
+        WbppMetric metric,
+        Action<ConstraintChipViewModel> edited,
+        IReadOnlyList<ResolvedPreset>? presets = null)
     {
         ArgumentNullException.ThrowIfNull(edited);
 
@@ -101,14 +136,11 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
         _comparator = Comparators[0];
         _thresholdText = "";
 
-        // Spec 12.13: "The eccentricity chip alone carries three presets". Eccentricity is the one
-        // constrained metric whose meaning is independent of the rig, which is why it is the one
-        // with fixed figures: a preset seeded from the frames under judgment would pass most of
-        // them and read as an authority it does not have. The other four chips carry none.
-        Presets = metric == WbppMetric.Ecc
-            ? [.. QualityFilter.EccentricityPresets.Select(
-                (value, index) => new PresetOptionViewModel(PresetLabels[index], value))]
-            : [];
+        // A preset is click-to-fill only and never derives from the frames under judgment, which
+        // would pass most of them and read as an authority it does not have. The cells arrive
+        // already resolved for this rig (typed values, then the rig's history, then for
+        // eccentricity the fixed default); a metric with none shows no buttons.
+        Presets = [.. (presets ?? []).Select(preset => new PresetOptionViewModel(metric, preset))];
     }
 
     /// <summary>The metric this chip constrains.</summary>
@@ -119,7 +151,7 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
     /// table cell.</summary>
     public string Name { get; }
 
-    /// <summary>The three eccentricity presets, or an empty list on the other four metrics.</summary>
+    /// <summary>The metric's quick-fill presets, at most three, or an empty list when none resolved.</summary>
     public IReadOnlyList<PresetOptionViewModel> Presets { get; }
 
     /// <summary>The comparator select's options, which are <see cref="Comparators"/>. An instance
@@ -279,8 +311,8 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
         Publish();
     }
 
-    /// <summary>Spec 12.13's preset, which sets "the value and the comparator to at most"
-    /// together. Only the eccentricity chip offers one.</summary>
+    /// <summary>Spec 12.13's preset, which sets the value and the comparator the metric's polarity
+    /// implies (at most, or at least for detected stars) together.</summary>
     /// <remarks>Guarded the way <c>OnThresholdTextChanged</c> guards its own publish: a
     /// click on the preset that is already lit moves neither the comparator nor the value, and the
     /// panel answers an edit by clearing every row override and queueing a settings write. An
@@ -294,7 +326,8 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
             return;
         }
 
-        if (Comparator.Op == ConstraintOp.AtMost && Nullable.Equals(Value, preset.Value))
+        var op = DefaultOp();
+        if (Comparator.Op == op && Nullable.Equals(Value, preset.Value))
         {
             return;
         }
@@ -302,7 +335,7 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
         _adopting = true;
         try
         {
-            Comparator = Comparators.First(option => option.Op == ConstraintOp.AtMost);
+            Comparator = Comparators.First(option => option.Op == op);
             Value = preset.Value;
             ThresholdText = preset.ValueText;
         }
@@ -370,12 +403,13 @@ public sealed partial class ConstraintChipViewModel : ObservableObject
     }
 
     // Spec 12.13: a preset is lit "while it is the current pair", which is both the value and the
-    // comparator, not the value alone.
+    // comparator the polarity implies, not the value alone.
     private void RefreshPresets()
     {
+        var op = DefaultOp();
         foreach (var preset in Presets)
         {
-            preset.IsActive = Comparator.Op == ConstraintOp.AtMost
+            preset.IsActive = Comparator.Op == op
                 && Value is { } value
                 && value.Equals(preset.Value);
         }

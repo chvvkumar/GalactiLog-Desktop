@@ -231,6 +231,19 @@ public sealed record GeneralSettings
     /// discarding its entry.</summary>
     [JsonPropertyName("wbpp_quality_by_rig")] public JsonElement? WbppQualityByRigDocument { get; init; }
 
+    /// <summary>The export page's typed quick-fill presets, per rig, keyed like
+    /// <c>wbpp_quality_by_rig</c>. Entry shape <c>{ "hfr": { "strict": n|null, "balanced": n|null,
+    /// "relaxed": n|null }, "ecc": {...}, ... }</c>. Read through
+    /// <see cref="Wbpp.WbppSettingsRead.ReadPresetsByRig"/>, which drops invalid cells locally and
+    /// never throws; written per rig by <see cref="Wbpp.WbppSettingsRead.WritePresetsForRig"/>.</summary>
+    [JsonPropertyName("wbpp_quality_presets_by_rig")] public JsonElement? WbppQualityPresetsByRigDocument { get; init; }
+
+    /// <summary>Which sources the quick-fill presets may come from: <c>automatic</c>,
+    /// <c>entered</c> or <c>history</c>. Read through
+    /// <see cref="Wbpp.WbppSettingsRead.ReadPresetSource"/>; anything else reads as
+    /// <c>automatic</c>.</summary>
+    [JsonPropertyName("wbpp_preset_source")] public JsonElement? WbppPresetSourceDocument { get; init; }
+
     // The four Phase 21 integration keys (spec 5.8.1 amendment 1a, 12.7, 12.16): three elements a
     // tolerant reader answers for and one bounded scalar clamped on read, the split section 5.8.1
     // already makes.

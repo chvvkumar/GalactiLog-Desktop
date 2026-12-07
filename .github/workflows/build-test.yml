@@ -1,6 +1,6 @@
 name: Build and test
 
-# No push trigger: every push to snd, dev or main runs release.yml, whose Test step is the
+# No push trigger: every push to dev or main runs release.yml, whose Test step is the
 # gate; running the suite here as well doubled the one runner's work per push.
 on:
   pull_request:
@@ -20,7 +20,9 @@ concurrency:
 
 jobs:
   build-test:
-    # A PR from snd or dev has a head that release.yml already tested when it was pushed, and the
+    # A PR from dev has a head that release.yml already tested when it was pushed. A PR from snd
+    # has a head tested locally only (release.yml skips its Test step on snd); the suite runs
+    # for it when the merge lands on dev, before that release is published. The
     # branch policy admits no other source into dev or main. A skipped job reports success, so a
     # required check is still satisfied. PRs from any other branch still run the suite.
     if: github.head_ref != 'snd' && github.head_ref != 'dev'

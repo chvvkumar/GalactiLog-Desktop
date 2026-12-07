@@ -17,7 +17,8 @@ public static class LibraryReadTools
         "integration in seconds, number of targets and number of light frames. Narrow it with " +
         "year or with from_date and to_date. matched_integration_seconds and matched_frames sum " +
         "every night that matched, not only this page; total counts those nights and next_page " +
-        "is the page to ask for next, or null on the last page.")]
+        "is the page to ask for next, or null on the last page. With include_rigs, " +
+        "rigs_by_night says what each rig captured on each night of the page.")]
     public static async Task<McpNightPage> ListNights(
         ILibraryApi library,
         [Description("Only this calendar year's nights, for example 2026. Omit for every year.")] int? year = null,
@@ -26,6 +27,13 @@ public static class LibraryReadTools
         [Description("True for the most recent night first, false for the oldest first.")] bool newest_first = true,
         [Description("The page to return, from 1.")] [Range(1, int.MaxValue)] int page = 1,
         [Description("Nights per page, 1 to 200.")] [Range(1, McpLimits.MaxRowPageSize)] int page_size = McpLimits.DefaultRowPageSize,
+        [Description(
+            "True to add rigs_by_night: for each night on this page, keyed by its date, the rigs " +
+            "used (telescope and camera), each with its integration in seconds, its light frame " +
+            "count and the targets it captured, each with target_id, name, seconds and frames. " +
+            "A night's rigs sum to its integration and frames. target_id is null for frames " +
+            "whose object name matched no target. Omit or false to leave rigs_by_night null.")]
+        bool include_rigs = false,
         CancellationToken ct = default)
     {
         var number = McpArgs.Page(page);
@@ -55,6 +63,13 @@ public static class LibraryReadTools
         }
 
         var slice = McpPage<V1Night>.Slice(matched, number, size);
+
+        // Only the page's nights: the split is for reading night by night, and the matched sums
+        // already answer for the whole range.
+        var rigs = include_rigs
+            ? await library.ListNightRigsAsync(
+                [.. slice.Items.Select(night => DateOnly.ParseExact(night.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture))], ct)
+            : null;
         return new McpNightPage
         {
             Items = slice.Items,
@@ -64,6 +79,7 @@ public static class LibraryReadTools
             NextPage = slice.NextPage,
             MatchedIntegrationSeconds = matched.Sum(night => night.IntegrationSeconds),
             MatchedFrames = matched.Sum(night => night.Frames),
+            RigsByNight = rigs,
         };
     }
 

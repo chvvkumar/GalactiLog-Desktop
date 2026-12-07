@@ -23,7 +23,7 @@ GalactiLog walks the library folders you choose, reads the headers of every ligh
 
 ![Target detail](docs/screenshots/target-detail.png)
 
-**Statistics.** Aggregate figures across the whole library: overview, equipment performance, guiding, equipment inventory, filter usage, top targets, a timeline or calendar with dark hours, data quality, storage and ingest history.
+**Statistics.** Aggregate figures across the whole library: overview, equipment performance, guiding, equipment inventory, filter usage, top targets, a timeline or calendar with dark hours, data quality, storage and import history.
 
 ![Statistics](docs/screenshots/statistics.png)
 

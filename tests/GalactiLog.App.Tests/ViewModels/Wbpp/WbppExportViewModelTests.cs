@@ -252,7 +252,8 @@ internal sealed class ExportHarness : IDisposable
         JsonElement? exclusions = null,
         bool installPickers = true,
         Func<IReadOnlyList<WbppFrame>, IReadOnlyDictionary<Guid, FrameGrading>, string,
-            Action<IReadOnlyCollection<Guid>>, object>? createPanel = null,
+            IReadOnlyList<FilterHistory>, Action<IReadOnlyCollection<Guid>>, object>? createPanel = null,
+        Func<RigGroup, IReadOnlyCollection<string?>, IReadOnlyList<FilterHistory>>? readRigHistory = null,
         bool parked = false,
         Func<string, IReadOnlyList<string>?>? listSubfolders = null,
         Func<string, string, DateOnly, CancellationToken, IReadOnlyList<WbppFramePath>>? readForeignLights = null,
@@ -337,7 +338,8 @@ internal sealed class ExportHarness : IDisposable
             },
             listSubfolders: listSubfolders is null ? null : folder => harness.Tracked(() => listSubfolders(folder)),
             readForeignLights: (root, groupKey, night, ct) => harness.Tracked(() => (readForeignLights ?? ((_, _, _, _) => []))(root, groupKey, night, ct)),
-            walk: walk is null ? null : (root, skip, rule, progress, ct) => harness.Tracked(() => walk(root, skip, rule, progress, ct)));
+            walk: walk is null ? null : (root, skip, rule, progress, ct) => harness.Tracked(() => walk(root, skip, rule, progress, ct)),
+            readRigHistory: readRigHistory);
 
         if (installPickers)
         {
@@ -1057,7 +1059,7 @@ public class WbppExportViewModelTests
             {
                 Frames = [PreviewModalViewModelTestFactory.Row(id, Ha(N1, "a.fits"), "a.fits")],
             },
-            createPanel: (frames, _, rigKey, _) =>
+            createPanel: (frames, _, rigKey, _, _) =>
             {
                 seenRigKey = rigKey;
                 return frames.Count;
@@ -1065,6 +1067,84 @@ public class WbppExportViewModelTests
 
         Assert.Equal("TS 130 / ASI2600MM", seenRigKey);
         Assert.Equal(1, Assert.IsType<int>(harness.Page.QualityPanel));
+    }
+
+    [Fact]
+    public void TheHistoryRead_GetsTheRigKeyFramesTelescopeAndCamera_AndTheDistinctFiltersOfThatRigOnly()
+    {
+        var library = new Library()
+            .Frame(N1, Ha(N1, "a.fits"))
+            .Frame(N1, Ha(N1, "b.fits"))
+            .Frame(N1, Ha(N1, "c.fits"))
+            .Frame(N1, Ha(N1, "d.fits"));
+        var ids = new[] { "a.fits", "b.fits", "c.fits", "d.fits" }.Select(name => library.Ids[Ha(N1, name)]).ToArray();
+        var calls = new List<(string? Telescope, string? Camera, string?[] Filters, int Thread)>();
+        var history = new[] { new FilterHistory("Ha", WbppMetric.Hfr, 2d, 0.1d, 80, 5) };
+        IReadOnlyList<FilterHistory>? passedToPanel = null;
+
+        using var harness = ExportHarness.Create(
+            library,
+            [N1],
+            detail: night => SessionCardViewModelTestFactory.PopulatedDetail(night) with
+            {
+                Rigs =
+                [
+                    new RigGroup(0, "TS 130 / ASI2600MM", "TS 130", "ASI2600MM", 3, 900d, null, null),
+                    new RigGroup(1, "RC8 / ASI533", "RC8", "ASI533", 1, 300d, null, null),
+                ],
+                Frames =
+                [
+                    PreviewModalViewModelTestFactory.Row(ids[0], Ha(N1, "a.fits"), "a.fits") with { FilterUsed = "Ha" },
+                    PreviewModalViewModelTestFactory.Row(ids[1], Ha(N1, "b.fits"), "b.fits") with { FilterUsed = "ha" },
+                    PreviewModalViewModelTestFactory.Row(ids[2], Ha(N1, "c.fits"), "c.fits") with { FilterUsed = "OIII" },
+                    PreviewModalViewModelTestFactory.Row(ids[3], Ha(N1, "d.fits"), "d.fits") with { FilterUsed = "L", Rig = "RC8 / ASI533" },
+                ],
+            },
+            readRigHistory: (rig, filters) =>
+            {
+                calls.Add((rig.Telescope, rig.Camera, [.. filters], Environment.CurrentManagedThreadId));
+                return history;
+            },
+            createPanel: (_, _, _, passed, _) =>
+            {
+                passedToPanel = passed;
+                return new object();
+            });
+
+        // One read per page open, for the rig of the first frame, over that rig's distinct filters
+        // (case-insensitively) and not the other rig's, and off the thread that built the page.
+        var call = Assert.Single(calls);
+        Assert.Equal("TS 130", call.Telescope);
+        Assert.Equal("ASI2600MM", call.Camera);
+        Assert.Equal<IEnumerable<string?>>(["Ha", "OIII"], call.Filters);
+        Assert.NotEqual(Environment.CurrentManagedThreadId, call.Thread);
+        Assert.Same(history, passedToPanel);
+    }
+
+    [Fact]
+    public void AFailedHistoryRead_GivesThePanelAnEmptyHistory()
+    {
+        var library = new Library().Frame(N1, Ha(N1, "a.fits"));
+        var id = library.Ids[Ha(N1, "a.fits")];
+        IReadOnlyList<FilterHistory>? passedToPanel = null;
+
+        using var harness = ExportHarness.Create(
+            library,
+            [N1],
+            detail: night => SessionCardViewModelTestFactory.PopulatedDetail(night) with
+            {
+                Rigs = [new RigGroup(0, "TS 130 / ASI2600MM", "TS 130", "ASI2600MM", 1, 300d, null, null)],
+                Frames = [PreviewModalViewModelTestFactory.Row(id, Ha(N1, "a.fits"), "a.fits")],
+            },
+            readRigHistory: (_, _) => throw new InvalidOperationException("the library is locked"),
+            createPanel: (_, _, _, passed, _) =>
+            {
+                passedToPanel = passed;
+                return new object();
+            });
+
+        Assert.NotNull(harness.Page.QualityPanel);
+        Assert.Empty(passedToPanel!);
     }
 
     [Fact]
@@ -1186,7 +1266,7 @@ public class WbppExportViewModelTests
         var library = new Library().Frame(N1, Ha(N1, "a.fits"));
         var panel = new DisposableProbe();
 
-        var harness = ExportHarness.Create(library, [N1], createPanel: (_, _, _, _) => panel);
+        var harness = ExportHarness.Create(library, [N1], createPanel: (_, _, _, _, _) => panel);
         Assert.Same(panel, harness.Page.QualityPanel);
         Assert.False(panel.IsDisposed);
 

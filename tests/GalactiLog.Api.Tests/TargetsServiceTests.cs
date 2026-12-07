@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using GalactiLog.Api.Services;
+using GalactiLog.Data;
 using GalactiLog.Data.Tests;
 using Xunit;
 
@@ -118,6 +120,67 @@ public class TargetsServiceTests
 
         Assert.Empty(Names(page));
         Assert.Equal(0, page.GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task List_WithoutANightWindow_SaysItsTotalsCoverAllFrames()
+    {
+        await using var fixture = await TargetsApiFixture.StartAsync();
+
+        var (page, _) = await fixture.JsonAsync("/api/v1/targets");
+
+        Assert.Equal("all_frames", page.GetProperty("totals_scope").GetString());
+    }
+
+    [Fact]
+    public async Task List_InANightWindow_CountsOnlyThatWindowsFrames_AndLeavesOutTargetsWithNone()
+    {
+        await using var fixture = await TargetsApiFixture.StartAsync();
+
+        // M 31's first night only: three of its six frames, one rig, two filters.
+        var (page, _) = await fixture.JsonAsync("/api/v1/targets?date_from=2026-03-01&date_to=2026-03-01");
+
+        Assert.Equal(new[] { "M 31" }, Names(page));
+        Assert.Equal(1, page.GetProperty("total").GetInt32());
+        Assert.Equal("matching_frames", page.GetProperty("totals_scope").GetString());
+        var m31 = page.GetProperty("items")[0];
+        Assert.Equal(720, m31.GetProperty("total_integration_seconds").GetDouble());
+        Assert.Equal(3, m31.GetProperty("total_frames").GetInt32());
+        var totals = m31.GetProperty("filter_totals");
+        Assert.Equal(2, totals.EnumerateObject().Count());
+        Assert.Equal(600, totals.GetProperty("Ha").GetDouble());
+        Assert.Equal(120, totals.GetProperty("OIII").GetDouble());
+        Assert.Equal(new[] { "ASI2600MM", "RC8" }, Strings(m31.GetProperty("equipment")));
+        Assert.Equal("2026-03-01", m31.GetProperty("first_night").GetString());
+        Assert.Equal("2026-03-01", m31.GetProperty("last_night").GetString());
+    }
+
+    [Fact]
+    public async Task List_AnOpenEndedWindow_BoundsOneSideOnly()
+    {
+        await using var fixture = await TargetsApiFixture.StartAsync();
+
+        var (from, _) = await fixture.JsonAsync("/api/v1/targets?date_from=2026-03-05&sort_by=name&sort_dir=asc");
+        var (to, _) = await fixture.JsonAsync("/api/v1/targets?date_to=2026-02-28");
+
+        Assert.Equal(new[] { "M 31", "Sh2-129" }, Names(from));
+        var m31 = from.GetProperty("items")[0];
+        Assert.Equal(180, m31.GetProperty("total_integration_seconds").GetDouble());
+        Assert.Equal(new[] { "ASI294MC", "FRA600" }, Strings(m31.GetProperty("equipment")));
+        Assert.Equal("2026-03-05", m31.GetProperty("first_night").GetString());
+        Assert.Equal(new[] { "NGC 7000" }, Names(to));
+    }
+
+    [Theory]
+    [InlineData("date_from=2026-13-01")]
+    [InlineData("date_to=yesterday")]
+    public async Task List_ANightThatIsNotADate_Is400(string query)
+    {
+        await using var fixture = await TargetsApiFixture.StartAsync();
+
+        var response = await fixture.GetAsync($"/api/v1/targets?{query}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     // ---- one target ----------------------------------------------------------------------
@@ -385,6 +448,60 @@ public class TargetsServiceTests
         Assert.Equal(4, second.GetProperty("page_size").GetInt32());
         Assert.Empty(none.GetProperty("items").EnumerateArray());
         Assert.Equal(0, none.GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task Frames_CarryTheirPointing_AndNullsWhereNoneWasRecorded()
+    {
+        await using var fixture = await TargetsApiFixture.StartAsync();
+        var pointed = fixture.AddFrame(fixture.M31, new DateOnly(2026, 3, 9), frame =>
+        {
+            frame.CaptureDate = new DateTime(2026, 3, 9, 21, 0, 0);
+            frame.RaDeg = 83.82;
+            frame.DecDeg = -6.99;
+            frame.RotatorPosition = 271.25;
+            frame.PierSide = "West";
+        });
+
+        var (page, _) = await fixture.JsonAsync($"/api/v1/targets/{fixture.M31.Id}/frames");
+        var items = page.GetProperty("items").EnumerateArray().ToList();
+        var frame = items.Single(item => item.GetProperty("id").GetString() == pointed.Id.ToString("D"));
+
+        Assert.Equal(83.82, frame.GetProperty("ra_deg").GetDouble());
+        Assert.Equal(-6.99, frame.GetProperty("dec_deg").GetDouble());
+        Assert.Equal(271.25, frame.GetProperty("rotator_position").GetDouble());
+        Assert.Equal("West", frame.GetProperty("pier_side").GetString());
+
+        AssertNull(items[0], "ra_deg");
+        AssertNull(items[0], "dec_deg");
+        AssertNull(items[0], "rotator_position");
+        AssertNull(items[0], "pier_side");
+    }
+
+    [Fact]
+    public async Task Frames_InANightWindow_AreOnlyThatWindowsFrames_AndTheTotalCountsThem()
+    {
+        await using var fixture = await TargetsApiFixture.StartAsync();
+        using var service = new TargetsApi(
+            new DatabaseConnectionString(fixture.ConnectionString),
+            fixture.Settings,
+            fixture.Thumbnails,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TargetsApi>.Instance);
+        var second = TargetsApiFixture.SecondNight;
+
+        var window = await service.ListFramesAsync(fixture.M31.Id, 1, 50, new NightRange(second, second), CancellationToken.None);
+        var paged = await service.ListFramesAsync(fixture.M31.Id, 2, 2, new NightRange(second, null), CancellationToken.None);
+        var before = await service.ListFramesAsync(fixture.M31.Id, 1, 50, new NightRange(null, TargetsApiFixture.FirstNight), CancellationToken.None);
+        var crossed = await service.ListFramesAsync(fixture.M31.Id, 1, 50, new NightRange(second, TargetsApiFixture.FirstNight), CancellationToken.None);
+
+        Assert.Equal(fixture.M31Frames.Skip(3).Select(frame => frame.Id.ToString("D")), window.Items.Select(item => item.Id));
+        Assert.Equal(3, window.Total);
+        Assert.All(window.Items, item => Assert.Equal("2026-03-05", item.SessionDate));
+        Assert.Equal(fixture.M31Frames.Skip(5).Select(frame => frame.Id.ToString("D")), paged.Items.Select(item => item.Id));
+        Assert.Equal(3, paged.Total);
+        Assert.Equal(fixture.M31Frames.Take(3).Select(frame => frame.Id.ToString("D")), before.Items.Select(item => item.Id));
+        Assert.Empty(crossed.Items);
+        Assert.Equal(0, crossed.Total);
     }
 
     // ---- the export ----------------------------------------------------------------------

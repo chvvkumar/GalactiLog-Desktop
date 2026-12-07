@@ -416,10 +416,6 @@ public class QualityFilterTests
         }
     }
 
-    [Fact]
-    public void EccentricityPresets_ShipTheStrictBalancedRelaxedLadder()
-        => Assert.Equal(new[] { 0.55, 0.65, 0.75 }, QualityFilter.EccentricityPresets);
-
     // ---- 7.5 The override ----
 
     [Fact]

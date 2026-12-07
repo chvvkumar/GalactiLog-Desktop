@@ -80,7 +80,7 @@ public class StatusBarViewModelTests
     {
         yield return [ScanTaskNames.Discovery, "Discovering"];
         yield return [ScanTaskNames.Classify, "Classifying"];
-        yield return [ScanTaskNames.Ingest, "Ingesting"];
+        yield return [ScanTaskNames.Ingest, "Importing"];
         yield return [ScanTaskNames.PruneOrphans, "Removing missing files"];
         yield return [ScanTaskNames.Dedup, "Finding duplicates"];
         yield return [ScanTaskNames.RefThumbnails, "Building thumbnails"];
@@ -518,5 +518,73 @@ public class StatusBarViewModelTests
         Assert.Empty(jobs.Recent);
         Assert.False(withRegistry.HasJobsToShow);
         Assert.False(withNone.HasJobsToShow);
+    }
+
+    // ---- the phase label beside the message ---------------------------------------------------
+
+    [Theory]
+    [InlineData(ScanTaskNames.Ingest, "Importing files...", "")]
+    [InlineData(ScanTaskNames.Ingest, "Imported 3/7 files", "")]
+    [InlineData(ScanTaskNames.Ingest, "Import complete", "")]
+    [InlineData(ScanTaskNames.Discovery, "Discovered 12 files so far", "")]
+    [InlineData(ScanTaskNames.Classify, "Classification complete", "")]
+    [InlineData(ScanTaskNames.MosaicDetection, "3 suggestions", "Detecting mosaics")]
+    [InlineData(ScanTaskNames.Dedup, "No new files; skipping duplicate detection", "Finding duplicates")]
+    public void StateLabel_IsDroppedWhenTheMessageAlreadyNamesThePhase(string task, string message, string expected)
+    {
+        using var harness = new Harness();
+        var raised = new List<string?>();
+        harness.ViewModel.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        harness.RaiseRunning(task, message);
+
+        Assert.Equal(expected, harness.ViewModel.StateLabel);
+        Assert.Contains(nameof(StatusBarViewModel.StateLabel), raised);
+    }
+
+    // ---- the line across the top of the bar ---------------------------------------------------
+
+    [Fact]
+    public void JobsProgress_FollowsTheOneRunningJobsPercent()
+    {
+        using var status = new ScanStatusService(ScanCoordinatorTestFactory.CreateBare(), action => action());
+        var jobs = new JobRegistry(action => action());
+        using var viewModel = new StatusBarViewModel(status, () => { }, jobs: jobs);
+        Assert.False(viewModel.JobsProgressIsIndeterminate);
+
+        var handle = jobs.Begin("copy", "Copy");
+        Assert.True(viewModel.JobsProgressIsIndeterminate);
+
+        var raised = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        handle.Report("Copying 179 of 316", 56d);
+
+        Assert.False(viewModel.JobsProgressIsIndeterminate);
+        Assert.Equal(56d, viewModel.JobsProgressPercent);
+        Assert.Contains(nameof(StatusBarViewModel.JobsProgressPercent), raised);
+
+        handle.Finish(JobResult.Succeeded, "Done");
+        Assert.False(viewModel.JobsProgressIsIndeterminate);
+        Assert.Equal(0d, viewModel.JobsProgressPercent);
+    }
+
+    [Fact]
+    public void JobsProgress_IsTheMeanOfSeveral_AndSweepsWhileOneHasNoPercent()
+    {
+        using var status = new ScanStatusService(ScanCoordinatorTestFactory.CreateBare(), action => action());
+        var jobs = new JobRegistry(action => action());
+        using var viewModel = new StatusBarViewModel(status, () => { }, jobs: jobs);
+
+        var first = jobs.Begin("copy", "Copy");
+        var second = jobs.Begin("scan", "Library scan");
+        first.Report("a", 80d);
+        Assert.True(viewModel.JobsProgressIsIndeterminate);
+
+        second.Report("b", 20d);
+        Assert.False(viewModel.JobsProgressIsIndeterminate);
+        Assert.Equal(50d, viewModel.JobsProgressPercent);
+
+        first.Finish(JobResult.Succeeded, "Done");
+        Assert.Equal(20d, viewModel.JobsProgressPercent);
     }
 }

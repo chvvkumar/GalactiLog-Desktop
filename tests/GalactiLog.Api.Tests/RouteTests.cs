@@ -46,6 +46,25 @@ public class RouteTests
     }
 
     [Theory]
+    [InlineData("date_from=2026-03-01&date_to=2026-03-14", "2026-03-01", "2026-03-14")]
+    [InlineData("date_from=2026-03-01&date_to=", "2026-03-01", null)]
+    // Crossed ends are passed down, as the web passes them: they select nothing.
+    [InlineData("date_from=2026-03-14&date_to=2026-03-01", "2026-03-14", "2026-03-01")]
+    public async Task ListTargets_PassesTheWebsNightWindow(string query, string? from, string? to)
+    {
+        var (host, targets) = await StartAsync();
+        await using var _ = host;
+
+        var response = await host.GetAsync($"/api/v1/targets?{query}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var nights = new NightRange(
+            from is null ? null : DateOnly.ParseExact(from, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            to is null ? null : DateOnly.ParseExact(to, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(new TargetListQuery(1, 50, TargetSort.Integration, true, nights), Assert.Single(targets.Calls)[1]);
+    }
+
+    [Theory]
     [InlineData("/api/v1/targets?page=0")]
     [InlineData("/api/v1/targets?page=abc")]
     [InlineData("/api/v1/targets?page_size=0")]
