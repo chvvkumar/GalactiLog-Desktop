@@ -942,6 +942,6 @@ public static class Phd2Ingest
             ? "No PHD2 guide logs found"
             : string.Create(
                 CultureInfo.InvariantCulture,
-                $"PHD2 guide logs: {result.Ingested} ingested, {result.SkippedUnchanged} unchanged, " +
+                $"PHD2 guide logs: {result.Ingested} imported, {result.SkippedUnchanged} unchanged, " +
                 $"{result.Empty} empty, {result.Failed} failed, {result.Removed} removed");
 }

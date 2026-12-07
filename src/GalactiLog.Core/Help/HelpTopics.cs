@@ -35,7 +35,7 @@ public static class HelpTopics
         new("page.statistics", "Statistics",
             "Aggregate figures across the whole library, in ten sections: overview, equipment "
             + "performance, guiding, equipment inventory, filter usage, top targets, timeline or "
-            + "calendar, data quality, storage and ingest history. Timeline and Calendar are two "
+            + "calendar, data quality, storage and import history. Timeline and Calendar are two "
             + "views of one section, switched by the buttons at its top. Open the glyph beside a "
             + "section for what that section counts."),
 
@@ -253,7 +253,7 @@ public static class HelpTopics
             + "SQLite file and its write-ahead log. There is no total disk usage figure: the "
             + "application does not walk your library folders to measure them."),
 
-        new("stats.ingest", "Ingest history",
+        new("stats.ingest", "Import history",
             "New files added per day, one bar per day, over the last 30 days on which a scan "
             + "completed. It counts files added, not files read, so a scan that re-read a changed "
             + "file adds nothing here, and a cancelled or failed scan is not counted."),

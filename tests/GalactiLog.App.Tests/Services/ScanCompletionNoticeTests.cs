@@ -49,7 +49,7 @@ public class ScanCompletionNoticeTests
 
         Assert.True(notice.Succeeded);
         Assert.Equal(ScanCompletionNotice.CompleteTitle, notice.Title);
-        Assert.Equal("3 new files, 3 frames ingested", notice.Body);
+        Assert.Equal("3 new files, 3 frames imported", notice.Body);
     }
 
     [Fact]
@@ -143,11 +143,11 @@ public class ScanCompletionNoticeTests
             failed: 2, skippedCalibration: 2, removed: 2));
 
         Assert.Equal(
-            "1 file discovered, 1 new file, 1 changed file, 1 frame ingested, 1 failure, "
+            "1 file discovered, 1 new file, 1 changed file, 1 frame imported, 1 failure, "
             + "1 calibration frame skipped, 1 row removed",
             one.Body);
         Assert.Equal(
-            "2 files discovered, 2 new files, 2 changed files, 2 frames ingested, 2 failures, "
+            "2 files discovered, 2 new files, 2 changed files, 2 frames imported, 2 failures, "
             + "2 calibration frames skipped, 2 rows removed",
             many.Body);
     }
@@ -216,4 +216,40 @@ public class ScanCompletionNoticeTests
         // test.
         Assert.Equal(ScanCompletionNotice.From(run), ScanCompletionNotice.From(run));
     }
+
+    // ---- the failed files ---------------------------------------------------------------------
+
+    private static GalactiLog.Data.Ingest.ScanFileFailure Failure(int n, string reason = "truncated file")
+        => new($@"D:\Astro\night\frame{n}.fits", $"frame{n}.fits", reason);
+
+    [Fact]
+    public void FailureLines_NameEachFileWithItsReason_ThenPointAtTheActivityPage()
+    {
+        var lines = ScanCompletionNotice.FailureLines(
+            [Failure(1), Failure(2, "not a simple FITS file")], failedCount: 2, maxLines: 3, fullPath: false);
+
+        Assert.Equal(
+            ["frame1.fits: truncated file", "frame2.fits: not a simple FITS file", ScanCompletionNotice.FullListHint],
+            lines);
+    }
+
+    [Fact]
+    public void FailureLines_CountTheFilesTheyDoNotName_AgainstTheRunsOwnCount()
+    {
+        // Five in the list, 250 failed: the list was capped, and the count is the run's.
+        var lines = ScanCompletionNotice.FailureLines(
+            [Failure(1), Failure(2), Failure(3), Failure(4), Failure(5)], failedCount: 250, maxLines: 2, fullPath: true);
+
+        Assert.Equal(
+            [
+                @"D:\Astro\night\frame1.fits: truncated file",
+                @"D:\Astro\night\frame2.fits: truncated file",
+                "and 248 more. " + ScanCompletionNotice.FullListHint,
+            ],
+            lines);
+    }
+
+    [Fact]
+    public void FailureLines_AreEmptyForARunWithNoFailedFile()
+        => Assert.Empty(ScanCompletionNotice.FailureLines([], failedCount: 0, maxLines: 3, fullPath: false));
 }

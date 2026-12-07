@@ -98,7 +98,7 @@ public sealed record ScanCompletionNotice(bool Succeeded, string Title, string B
         Add(parts, run.Discovered, "file discovered", "files discovered");
         Add(parts, run.NewFiles, "new file", "new files");
         Add(parts, run.ChangedFiles, "changed file", "changed files");
-        Add(parts, run.Completed, "frame ingested", "frames ingested");
+        Add(parts, run.Completed, "frame imported", "frames imported");
         Add(parts, run.Failed, "failure", "failures");
         Add(parts, run.SkippedCalibration, "calibration frame skipped", "calibration frames skipped");
         Add(parts, run.Removed, "row removed", "rows removed");
@@ -113,6 +113,49 @@ public sealed record ScanCompletionNotice(bool Succeeded, string Title, string B
 
         var counts = string.Join(", ", parts);
         return error.Length > 0 ? counts + ". " + error : counts;
+    }
+
+    /// <summary>How many failed files the in-window notice names before it counts the rest.
+    /// </summary>
+    public const int NoticeFailureLines = 3;
+
+    /// <summary>How many failed files the job flyout's summary names before it counts the rest.
+    /// </summary>
+    public const int SummaryFailureLines = 10;
+
+    /// <summary>Where the full list of a run's failed files is.</summary>
+    public const string FullListHint = "The Activity page lists every file.";
+
+    /// <summary>
+    /// One line per failed file, "name: reason", then one line counting the files not named. Empty
+    /// when the run carried no failed file.
+    /// </summary>
+    /// <param name="failures">The run's failed files, as its outcome carries them.</param>
+    /// <param name="failedCount">The run's own failure count, which exceeds the list when the list
+    /// was capped.</param>
+    /// <param name="maxLines">How many files to name.</param>
+    /// <param name="fullPath">The file's full path rather than its name, for a surface with room.
+    /// </param>
+    public static IReadOnlyList<string> FailureLines(
+        IReadOnlyList<Data.Ingest.ScanFileFailure> failures, int failedCount, int maxLines, bool fullPath)
+    {
+        ArgumentNullException.ThrowIfNull(failures);
+        if (failures.Count == 0 || maxLines <= 0)
+        {
+            return [];
+        }
+
+        var lines = new List<string>(maxLines + 1);
+        foreach (var failure in failures.Take(maxLines))
+        {
+            var file = fullPath ? failure.FilePath : failure.FileName;
+            var reason = failure.Reason.Trim();
+            lines.Add(reason.Length > 0 ? $"{file}: {reason}" : file);
+        }
+
+        var unnamed = Math.Max(failedCount, failures.Count) - lines.Count;
+        lines.Add(unnamed > 0 ? $"and {unnamed} more. {FullListHint}" : FullListHint);
+        return lines;
     }
 
     private static void Add(List<string> parts, int count, string singular, string plural)

@@ -290,7 +290,7 @@ public sealed partial class LocationTabViewModel : GeneralSettingsTabViewModel
     /// recomputed; the port says what actually happens instead.
     /// </summary>
     public const string ImagingNightNote =
-        "Session grouping is recorded when a frame is ingested, so this takes effect on the next scan. "
+        "Session grouping is recorded when a frame is imported, so this takes effect on the next scan. "
         + "Existing frames keep the grouping they were scanned with.";
 
     /// <summary>

@@ -23,7 +23,7 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
     {
         [ScanTaskNames.Discovery] = "Discovering",
         [ScanTaskNames.Classify] = "Classifying",
-        [ScanTaskNames.Ingest] = "Ingesting",
+        [ScanTaskNames.Ingest] = "Importing",
         [ScanTaskNames.PruneOrphans] = "Removing missing files",
         [ScanTaskNames.Phd2Ingest] = "Reading guide logs",
         [ScanTaskNames.Phd2Correlate] = "Matching guiding",
@@ -91,6 +91,9 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
             // the recent list, so it must survive the last job ending.
             _jobs.Running.CollectionChanged += OnJobListChanged;
             _jobs.Recent.CollectionChanged += OnJobListChanged;
+
+            // A bar built while a job already runs follows that job from the start.
+            WatchRunningJobs();
         }
 
         if (_updates is not null)
@@ -140,6 +143,65 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
     /// runs or while anything is in the recent list; only the count itself hides at zero.</summary>
     public bool HasJobsToShow => _jobs is { } jobs && (jobs.RunningCount > 0 || jobs.Recent.Count > 0);
 
+    /// <summary>
+    /// The percent the line across the top of the bar draws: the mean of the running jobs'
+    /// percents, 0 to 100. Read only while <see cref="JobsProgressIsIndeterminate"/> is false.
+    /// </summary>
+    /// <remarks>
+    /// The line used to be indeterminate always, on the grounds that there is no aggregate percent
+    /// across jobs. With one job running, which is nearly always, there is nothing to aggregate
+    /// and the job's own percent is the answer; with several the mean still moves forward. This is
+    /// the only progress on screen once the window that started a job is closed.
+    /// </remarks>
+    public double JobsProgressPercent
+        => _watchedJobs.Count > 0 && _watchedJobs.All(job => job.HasPercent)
+            ? _watchedJobs.Average(job => Math.Clamp(job.PercentOrZero, 0, 100))
+            : 0;
+
+    /// <summary>True while a job runs and at least one running job has no percent to report, a
+    /// scan's discovery walk for one. The line then sweeps instead of filling. False with nothing
+    /// running, because Fluent animates an indeterminate bar even while it is hidden.</summary>
+    public bool JobsProgressIsIndeterminate
+        => HasRunningJobs && !(_watchedJobs.Count > 0 && _watchedJobs.All(job => job.HasPercent));
+
+    // The running jobs whose Percent this listens to. Rebuilt whole on every change to the
+    // registry's Running list, which holds a handful of jobs at most.
+    private readonly List<JobViewModel> _watchedJobs = [];
+
+    private void WatchRunningJobs()
+    {
+        foreach (var job in _watchedJobs)
+        {
+            job.PropertyChanged -= OnRunningJobPropertyChanged;
+        }
+
+        _watchedJobs.Clear();
+        if (!_disposed && _jobs is not null)
+        {
+            _watchedJobs.AddRange(_jobs.Running);
+            foreach (var job in _watchedJobs)
+            {
+                job.PropertyChanged += OnRunningJobPropertyChanged;
+            }
+        }
+
+        NotifyJobsProgress();
+    }
+
+    private void OnRunningJobPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(JobViewModel.Percent))
+        {
+            NotifyJobsProgress();
+        }
+    }
+
+    private void NotifyJobsProgress()
+    {
+        OnPropertyChanged(nameof(JobsProgressPercent));
+        OnPropertyChanged(nameof(JobsProgressIsIndeterminate));
+    }
+
     /// <summary>Whether the flyout's "Recent" heading is drawn, which is whether there is anything
     /// under it (Phase 14B fixer, fixer list item 18). <see cref="HasRunningJobs"/> is the same
     /// gate for the "Running" heading.</summary>
@@ -154,6 +216,39 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
     /// <summary>Human text for <see cref="ScanStatusService.TaskName"/>. An unknown token falls
     /// back to the token itself.</summary>
     public string StateText => StateTextByTask.GetValueOrDefault(Status.TaskName, Status.TaskName);
+
+    /// <summary>
+    /// The phase label the bar draws before <see cref="ScanStatusService.Message"/>, or empty when
+    /// the message already names the phase.
+    /// </summary>
+    /// <remarks>
+    /// The coordinator's messages stand alone, because the job flyout shows them with no label:
+    /// "Importing files...", "Imported 3/7 files", "Discovered 12 files". Beside the label the bar
+    /// read "Importing Importing files...". A message such as "3 suggestions" does need its label,
+    /// so the label is dropped only when the message opens with the same word stem.
+    /// </remarks>
+    public string StateLabel => MessageNamesState(StateText, Status.Message) ? "" : StateText;
+
+    /// <summary>How many leading letters two words share before they count as the same verb:
+    /// "Importing" and "Imported", "Classifying" and "Classification".</summary>
+    private const int SharedStemLength = 5;
+
+    internal static bool MessageNamesState(string state, string message)
+    {
+        var stateWord = FirstWord(state);
+        var messageWord = FirstWord(message);
+        return stateWord.Length >= SharedStemLength
+            && messageWord.Length >= SharedStemLength
+            && stateWord[..SharedStemLength].Equals(
+                messageWord[..SharedStemLength], StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ReadOnlySpan<char> FirstWord(string text)
+    {
+        var span = text.AsSpan().TrimStart();
+        var end = span.IndexOf(' ');
+        return end < 0 ? span : span[..end];
+    }
 
     /// <summary>
     /// Spec 12's "update indicator". Visible once a check has found something and until it is
@@ -273,6 +368,10 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
                 // indicator's own affordance follows the same state the Run scan button does.
                 ShowUpdatePromptCommand.NotifyCanExecuteChanged();
                 OnPropertyChanged(nameof(StateText));
+                OnPropertyChanged(nameof(StateLabel));
+                break;
+            case nameof(ScanStatusService.Message):
+                OnPropertyChanged(nameof(StateLabel));
                 break;
             case nameof(ScanStatusService.ResolutionInProgress):
                 RunScanCommand.NotifyCanExecuteChanged();
@@ -284,6 +383,7 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
                 // reads TaskName -- so the display would freeze on the first phase's label for
                 // the rest of the run without this.
                 OnPropertyChanged(nameof(StateText));
+                OnPropertyChanged(nameof(StateLabel));
                 break;
         }
     }
@@ -299,6 +399,7 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(HasRunningJobs));
             OnPropertyChanged(nameof(RunningJobsText));
             OnPropertyChanged(nameof(HasJobsToShow));
+            OnPropertyChanged(nameof(JobsProgressIsIndeterminate));
         }
     }
 
@@ -306,6 +407,11 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
     // thread. HasJobsToShow and HasRecentJobs read them; the count has its own notification above.
     private void OnJobListChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        if (ReferenceEquals(sender, _jobs?.Running))
+        {
+            WatchRunningJobs();
+        }
+
         // A finished job enters Recent by Insert, already marked, so its result is readable here.
         if (ReferenceEquals(sender, _jobs?.Recent)
             && e.Action == NotifyCollectionChangedAction.Add
@@ -350,6 +456,7 @@ public sealed partial class StatusBarViewModel : ObservableObject, IDisposable
             _jobs.PropertyChanged -= OnJobsPropertyChanged;
             _jobs.Running.CollectionChanged -= OnJobListChanged;
             _jobs.Recent.CollectionChanged -= OnJobListChanged;
+            WatchRunningJobs();
         }
 
         if (_updates is not null)

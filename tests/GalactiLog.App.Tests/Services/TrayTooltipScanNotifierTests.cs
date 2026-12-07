@@ -103,7 +103,7 @@ public class TrayTooltipScanNotifierTests
 
         // Spec 12.11 behaviour 10: the notice stands until the next scan starts. One property,
         // one composer, and the running scan wins.
-        Assert.Equal("GalactiLog - Ingesting", harness.Tray.ToolTipText);
+        Assert.Equal("GalactiLog - Importing", harness.Tray.ToolTipText);
         Assert.Null(harness.Tray.LastCompletion);
     }
 
