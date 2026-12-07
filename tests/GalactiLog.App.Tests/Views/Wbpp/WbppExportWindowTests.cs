@@ -29,11 +29,11 @@ public class WbppExportWindowTests
 {
     private static readonly DateOnly N1 = new(2025, 3, 20);
 
-    private const int PinnedWidth = 1000;
+    private const int PinnedWidth = 900;
 
     private const int PinnedMinWidth = 860;
 
-    private const int PinnedHeight = 780;
+    private const int PinnedHeight = 600;
 
     private static string Ha(string file) => Path.Combine(
         Library.Root, "M31", N1.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), "Ha", file);
@@ -308,8 +308,9 @@ public class WbppExportWindowTests
         Assert.True(commit.IsVisible);
         Assert.Equal("Copy 1 folder (1 frame)", commit.Content);
         Assert.False(commit.IsDefault);
-        Assert.False(window.Named<Button>("NextButton").IsEffectivelyEnabled);
-        Assert.Equal(ReviewStep.FileSafetyText, InStep<TextBlock>(window, "FileSafetyText").Text);
+        // Commit is the review step's last button: Next is gone and Commit sits in its cell.
+        Assert.False(window.Named<Button>("NextButton").IsVisible);
+        Assert.Equal(3, Grid.GetColumn(commit));
 
         harness.Dispose();
         window.Close();
@@ -712,9 +713,6 @@ public class WbppExportWindowTests
             Assert.DoesNotContain(gone, markup, StringComparison.Ordinal);
         }
 
-        Assert.Contains(
-            @"Text=""Tick: copy this folder and everything inside it. Untick inside it to leave something out. +: list the folders inside.""",
-            markup, StringComparison.Ordinal);
         Assert.Contains(@"IsVisible=""{Binding HasCalibrationBlock}""", markup, StringComparison.Ordinal);
         Assert.Contains(@"ToolTip.Tip=""{Binding IssuesTooltip}""", markup, StringComparison.Ordinal);
         Assert.Matches(new Regex(@"x:Name=""ExpandButton""\s+[^>]*IsVisible=""\{Binding ShowsExpander\}"""), markup);

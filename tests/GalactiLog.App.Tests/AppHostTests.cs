@@ -954,6 +954,99 @@ public sealed class AppHostTests
     // One registration's argument list: from the constructor call to the next registration
     // statement. Comments are stripped first, so an argument named only in a comment is not a
     // match, which is the rule SourceScan's other callers already follow.
+    // ---- the local API ----------------------------------------------------------------------
+
+    [Fact]
+    public void Build_CliMode_RegistersNoLocalApiServer_SoACommandLineRunCannotOpenAPort()
+    {
+        // Not "nobody resolves it": there is nothing to resolve. The CLI builds this same host
+        // with cliMode true, and a verb that resolved every service it could find still could
+        // not construct the server.
+        var registered = new List<Type>();
+        var root = Path.Combine(Path.GetTempPath(), "GalactiLogAppHostTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        SeededAppData.CopyInto(root);
+        Serilog.Log.CloseAndFlush();
+        using (var host = AppHost.Build(
+                   root, cliMode: true, httpHandlerOverride: null,
+                   inspectServices: services => registered.AddRange(services.Select(service => service.ServiceType))))
+        {
+            Assert.Null(host.Services.GetService<LocalApiService>());
+            Assert.Null(host.Services.GetService<ApiScanControl>());
+            Assert.Null(host.Services.GetService<ApiThumbnailSource>());
+            Assert.Null(host.Services.GetService<ApiNotesFeed>());
+            Assert.Null(host.Services.GetService<GalactiLog.Api.ApiServer>());
+        }
+
+        Serilog.Log.CloseAndFlush();
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        Assert.DoesNotContain(typeof(LocalApiService), registered);
+        Assert.DoesNotContain(registered, type => type.Namespace == "GalactiLog.Api");
+    }
+
+    [Fact]
+    public async Task Build_GuiMode_ComposesTheLocalApi_OffByDefault_AndTheSettingsTabShowsIt()
+    {
+        using var fixture = new AppHostFixture();
+        var services = fixture.Host.Services;
+
+        var api = services.GetRequiredService<LocalApiService>();
+        Assert.Same(api, services.GetRequiredService<LocalApiService>());
+        Assert.Equal(GalactiLog.Api.ApiServerState.Stopped, api.Status.State);
+
+        // Building the host starts nothing; starting it with the shipped settings opens no port.
+        api.Start();
+        await api.PendingApply.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(GalactiLog.Api.ApiServerState.Stopped, api.Status.State);
+
+        var tab = services.GetRequiredService<ExternalToolsTabViewModel>();
+        await tab.PendingLoad!.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(tab.HasLocalApi);
+        Assert.False(tab.ApiEnabled);
+        Assert.Equal("Off", tab.ApiStatusText);
+        Assert.Empty(services.GetRequiredService<ApiKeyRepository>().List());
+
+        // The scan port is the gate's and the coordinator's, and idle on a fresh library.
+        var scan = services.GetRequiredService<ApiScanControl>();
+        Assert.False(scan.GetStatus().Running);
+        Assert.Equal(
+            GalactiLog.Api.Ports.ScanRequestOutcome.Refused, scan.RequestScan().Outcome);
+
+        api.BeginStop();
+        Assert.True(api.WaitForStop(TimeSpan.FromSeconds(30)));
+        Assert.Equal(ApiScanControl.ClosingReason, scan.RequestScan().Reason);
+    }
+
+    [Fact]
+    public void TheLocalApi_IsStartedOnlyFromTheGuiStartup_AndClosedBeforeTheShutdownDrain()
+    {
+        // Program.Main's CLI branch returns before Avalonia is built, so the one Start call has
+        // to live in OnFrameworkInitializationCompleted and nowhere else in src.
+        var starts = SourceScan.FilesMatching(@"localApi\.Start\(\)|LocalApiService>\(\)\.Start\(\)");
+        Assert.Equal("App.axaml.cs", Path.GetFileName(Assert.Single(starts)));
+
+        var app = SourceScan.StripComments(File.ReadAllText(
+            Path.Combine(SourceScan.SrcRoot(), "GalactiLog.App", "App.axaml.cs")));
+        var handler = app.IndexOf("desktop.ShutdownRequested +=", StringComparison.Ordinal);
+        var beginStop = app.IndexOf("localApi.BeginStop()", handler, StringComparison.Ordinal);
+        var drain = app.IndexOf("DrainForShutdown(", handler, StringComparison.Ordinal);
+        Assert.True(handler >= 0 && beginStop > handler, "The shutdown handler does not close the local API.");
+        Assert.True(beginStop < drain, "The local API must stop taking scan requests before the drain waits for the scan.");
+
+        var program = SourceScan.StripComments(File.ReadAllText(
+            Path.Combine(SourceScan.SrcRoot(), "GalactiLog.App", "Program.cs")));
+        Assert.DoesNotContain("LocalApiService", program, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiServer", program, StringComparison.Ordinal);
+    }
+
     private static string RegistrationBlock(string appHost, string constructorCall)
     {
         var stripped = SourceScan.StripComments(appHost);

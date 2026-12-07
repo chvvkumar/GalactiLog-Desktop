@@ -26,12 +26,38 @@ public class HelpTopicsTests
     // Phase 19A Task 4 added `mosaic.arranger`, the arranger's caption, taking it to 113.
     // Phase 19B Task 5 added `mosaic.composite`, the composite lightbox's glyph, taking it to 114.
     // The dashboard's four glyphs (`page.dashboard`, `dashboard.filters`, `dashboard.targets` and
-    // `dashboard.custom`) were removed with their topics, taking it to 110.
+    // `dashboard.custom`) were removed with their topics, taking it to 110. The Equipment tab's
+    // `settings.equipment.wbpp-presets` took it to 111, and the export window's
+    // `export.quality-presets` to 112.
     [Fact]
-    public void All_Holds110Topics()
+    public void All_Holds112Topics()
     {
-        Assert.Equal(110, HelpTopics.All.Count);
-        Assert.Equal(110, HelpTopics.Ids.Count);
+        Assert.Equal(112, HelpTopics.All.Count);
+        Assert.Equal(112, HelpTopics.Ids.Count);
+    }
+
+    // The export window's preset glyph names where the figures come from, the units and the
+    // Settings tab that changes the source, and the Step 2 paragraph no longer says that
+    // eccentricity alone carries presets.
+    [Fact]
+    public void TheExportPresetTopics_DescribeTheSourcesTheUnitsAndWhereToChangeThem()
+    {
+        var presets = HelpTopics.Get("export.quality-presets").Paragraph;
+
+        Assert.Contains("Settings, Equipment", presets, StringComparison.Ordinal);
+        Assert.Contains("1.5, 3 and 4.5 MAD", presets, StringComparison.Ordinal);
+        Assert.Contains("loosest of the filters", presets, StringComparison.Ordinal);
+        Assert.Contains("at least 50 measured frames over 3 nights", presets, StringComparison.Ordinal);
+        Assert.Contains("0.55, 0.65 and 0.75", presets, StringComparison.Ordinal);
+        Assert.Contains("HFR is in pixels, FWHM and RMS in arcseconds", presets, StringComparison.Ordinal);
+
+        var quality = HelpTopics.Get("export.quality").Paragraph;
+        Assert.DoesNotContain("eccentricity chip offers", quality, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "0.55",
+            quality,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("export.quality-presets", FiveLongest().Select(topic => topic.Id));
     }
 
     // Phase 18 Task 4. The four ids carry spec 12.12's titles.
@@ -844,8 +870,9 @@ public class HelpTopicsTests
         ["export.quality"] =
             "Enable filters turns the chips on; each chip is an absolute limit you type, judged "
             + "per light frame on the metrics that frame carries. Type a limit with a decimal "
-            + "point, such as 3.5, whatever your regional format; the eccentricity chip offers "
-            + "the presets Strict 0.55, Balanced 0.65 and Relaxed 0.75. A limit on a metric a "
+            + "point, such as 3.5, whatever your regional format; each chip can offer Strict, "
+            + "Balanced and Relaxed presets for this rig, and the glyph beside the chips says where "
+            + "they come from. A limit on a metric a "
             + "frame does not carry is skipped, never failed, so a guiding limit keeps unguided "
             + "frames; a frame carrying none of the limited metrics reads Unmeasured and is not "
             + "copied, and the Copy box on its row copies one anyway or leaves out one that "

@@ -6,10 +6,10 @@
         x:Class="GalactiLog.App.Views.TargetDetail.Wbpp.WbppExportWindow"
         x:DataType="wbpp:WbppExportWizardViewModel"
         Title="Export for stacking"
-        Width="1000"
+        Width="900"
         MinWidth="860"
-        Height="780"
-        MinHeight="560"
+        Height="600"
+        MinHeight="460"
         CanResize="True"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource BrushPageBackground}">
@@ -269,14 +269,10 @@
                                  TextWrapping="Wrap"
                                  Foreground="{DynamicResource ColorTextSecondary}" />
     
-                      <!-- The night's tree: the legend, the scan root as a non-selectable line that
+                      <!-- The night's tree: the scan root as a non-selectable line that
                            makes the rows below read as steps into it, the chain roots drawn by the
                            FolderNodeViewModel template, and the night's own copy figures. -->
                       <StackPanel Spacing="6" IsVisible="{Binding IsExpanded}">
-                        <TextBlock Text="Tick: copy this folder and everything inside it. Untick inside it to leave something out. +: list the folders inside."
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource ColorTextTertiary}" />
-
                         <Border BorderThickness="1"
                                 BorderBrush="{DynamicResource ColorBorderDefault}"
                                 Background="{DynamicResource ColorBgElevated}"
@@ -397,9 +393,6 @@
     <!-- Step 2: the quality panel's slot. App.axaml maps the panel's view-model to its view. -->
     <DataTemplate DataType="wbpp:QualityStep">
       <StackPanel Spacing="14">
-        <TextBlock Text="Optionally leave out light frames that miss your limits. With no limits set, every frame is copied."
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource ColorTextSecondary}" />
         <TextBlock x:Name="QualityLoadingLine"
                    Text="Reading the frames for these nights"
                    IsVisible="{Binding Page.IsLoading}"
@@ -480,11 +473,11 @@
       <StackPanel Spacing="10">
         <RadioButton x:Name="CopyNowRadio"
                      GroupName="ExportMethod"
-                     Content="Copy now: GalactiLog copies the folders into the staging folder"
+                     Content="Copy now"
                      IsChecked="{Binding IsCopyNow, Mode=TwoWay}" />
         <RadioButton x:Name="ScriptRadio"
                      GroupName="ExportMethod"
-                     Content="Generate a script that you run yourself"
+                     Content="Generate script"
                      IsChecked="{Binding IsScript, Mode=TwoWay}" />
         <StackPanel Margin="28,0,0,0" Spacing="6" IsEnabled="{Binding IsScript}">
           <RadioButton x:Name="PowerShellRadio"
@@ -496,9 +489,6 @@
                        Content="Shell (.sh)"
                        IsChecked="{Binding IsBash, Mode=TwoWay}" />
         </StackPanel>
-        <TextBlock Text="Both write into the same staging folder and skip the same folders."
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource ColorTextSecondary}" />
       </StackPanel>
     </DataTemplate>
 
@@ -530,10 +520,6 @@
                      Foreground="{DynamicResource ColorTextSecondary}" />
         </Grid>
 
-        <TextBlock Text="{Binding Page.FooterNoteText}"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource ColorTextTertiary}" />
-
         <ItemsControl x:Name="ReviewBlocks" ItemsSource="{Binding Blocks}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="sys:String">
@@ -553,11 +539,6 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-
-        <TextBlock x:Name="FileSafetyText"
-                   Text="{x:Static wbpp:ReviewStep.FileSafetyText}"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource ColorTextSecondary}" />
 
         <StackPanel Spacing="4" IsVisible="{Binding IsCopying}">
           <ProgressBar x:Name="CopyProgressBar"
@@ -709,20 +690,19 @@
               x:Name="CloseButton"
               Content="Close"
               Command="{Binding CloseCommand}" />
-      <StackPanel Grid.Column="1"
-                  Orientation="Horizontal"
-                  Spacing="8"
-                  HorizontalAlignment="Right">
-        <Button x:Name="CancelCopyButton"
-                Content="Cancel"
-                IsVisible="{Binding Review.IsCopying}"
-                Command="{Binding CancelCopyCommand}" />
-        <Button x:Name="CommitButton"
-                Classes="accent"
-                Content="{Binding Review.CommitLabel}"
-                IsVisible="{Binding IsReviewStep}"
-                Command="{Binding CommitCommand}" />
-      </StackPanel>
+      <Button Grid.Column="1"
+              x:Name="CancelCopyButton"
+              HorizontalAlignment="Right"
+              Content="Cancel"
+              IsVisible="{Binding Review.IsCopying}"
+              Command="{Binding CancelCopyCommand}" />
+      <!-- The review step's last button: it takes Next's cell, which the wizard hides there. -->
+      <Button Grid.Column="3"
+              x:Name="CommitButton"
+              Classes="accent"
+              Content="{Binding Review.CommitLabel}"
+              IsVisible="{Binding IsReviewStep}"
+              Command="{Binding CommitCommand}" />
     </controls:WizardFrame.FooterExtra>
   </controls:WizardFrame>
 </Window>

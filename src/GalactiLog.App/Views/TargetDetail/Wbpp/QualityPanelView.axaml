@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sys="using:System"
+             xmlns:controls="using:GalactiLog.App.Controls"
              xmlns:t="using:GalactiLog.App.Controls.Table"
              xmlns:wbpp="using:GalactiLog.App.ViewModels.TargetDetail.Wbpp"
              x:Class="GalactiLog.App.Views.TargetDetail.Wbpp.QualityPanelView"
@@ -153,9 +154,10 @@
                            AutomationProperties.Name="{Binding ThresholdAccessibleName}"
                            Text="{Binding ThresholdText, Mode=TwoWay}" />
 
-                  <!-- Spec 12.13's three eccentricity presets, on the eccentricity chip alone.
-                       Each sets the value and the comparator together and is lit only while it is
-                       the current pair. -->
+                  <!-- The chip's rig-specific presets, up to three, none for a metric with nothing
+                       to offer. Each sets the value and the comparator its polarity implies
+                       together, is lit only while it is the current pair, and its tooltip names
+                       where the figure came from. -->
                   <ItemsControl x:Name="Presets"
                                 ItemsSource="{Binding Presets}"
                                 IsVisible="{Binding HasPresets}"
@@ -171,6 +173,7 @@
                                 Margin="0"
                                 Classes.selected="{Binding IsActive}"
                                 Content="{Binding Caption}"
+                                ToolTip.Tip="{Binding Tooltip}"
                                 CommandParameter="{Binding}"
                                 Command="{Binding $parent[ItemsControl].((wbpp:ConstraintChipViewModel)DataContext).ApplyPresetCommand}" />
                       </DataTemplate>
@@ -190,6 +193,9 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+
+      <!-- Spec 12.12's help glyph for the presets: where the quick-fill figures come from. -->
+      <controls:HelpButton x:Name="PresetsHelp" Topic="export.quality-presets" VerticalAlignment="Center" />
 
       <!-- Spec 12.13's tally, one line beside the chips. It counts every LIGHT frame of the
            checked nights, which is a wider set than the page footer's figures, and the footer's

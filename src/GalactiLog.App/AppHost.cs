@@ -412,6 +412,12 @@ public static class AppHost
             serviceProvider.GetRequiredService<DatabaseConnectionString>(),
             serviceProvider.GetRequiredService<AliasMapCache>(),
             serviceProvider.GetRequiredService<RigBaselinesCache>()));
+        // The whole-library history behind the WBPP quality chips' quick-fill presets, and the
+        // library's rig list for Settings' rig picker. Per call, no cache; same shape as the
+        // queries above.
+        builder.Services.AddSingleton(serviceProvider => new RigPresetHistoryQuery(
+            serviceProvider.GetRequiredService<DatabaseConnectionString>(),
+            serviceProvider.GetRequiredService<AliasMapCache>()));
         // Spec 12.13's Export for stacking (Phase 16 Task 2), issued once per page open and never
         // per night: it reads the selected nights' frame paths and builds the contamination index
         // over the whole catalogue in one round trip. The connection-string argument shape every
@@ -923,6 +929,77 @@ public static class AppHost
             (options, token) => serviceProvider
                 .GetRequiredService<ScanCoordinator>()
                 .RunAsync(ScanTrigger.Manual, null, token, options)));
+
+        // The local API: an HTTP server inside this process that other programs on this computer
+        // can read the library through (GalactiLog.Api). GUI only. A command-line run registers
+        // none of it, so "the CLI never opens a port" does not rest on nobody resolving a
+        // service: there is no service to resolve, and the two consumers below ask with
+        // GetService and take null. App.OnFrameworkInitializationCompleted starts it beside the
+        // watcher and the scheduler; the generic host is never started, so this is not an
+        // IHostedService.
+        if (!cliMode)
+        {
+            // How a note written through the API reaches an open Target detail page.
+            builder.Services.AddSingleton(serviceProvider => new ApiNotesFeed(
+                logger: serviceProvider.GetRequiredService<ILogger<ApiNotesFeed>>()));
+
+            // The scan port. Delegates bound to the one coordinator, like the watcher's and the
+            // scheduler's, and the same refusal the manual-scan gate gives a button. It keeps its
+            // own record of the scan, fed here from the coordinator's two events on the scan's
+            // threads: ScanStatusService is the UI's mirror and a request thread must not read it.
+            // The status bar, the job list and the activity log still follow the coordinator, so
+            // a scan asked for through the API shows exactly as one the user started.
+            builder.Services.AddSingleton(serviceProvider =>
+            {
+                var coordinator = serviceProvider.GetRequiredService<ScanCoordinator>();
+                var gate = serviceProvider.GetRequiredService<ManualScanGate>();
+                var control = new ApiScanControl(
+                    () => coordinator.IsRunning,
+                    () => coordinator.HasPendingFollowUp,
+                    () => coordinator.ResolutionInProgress,
+                    serviceProvider.GetRequiredService<ScanRunRepository>().Latest,
+                    () => gate.RemoteRefusal,
+                    () => currentGeneral.Value.ScanRoots.Length > 0,
+                    token => coordinator.RunAsync(ScanTrigger.Api, null, token),
+                    serviceProvider.GetRequiredService<ILogger<ApiScanControl>>());
+                coordinator.ProgressChanged += control.OnProgress;
+                coordinator.ScanFinished += control.OnScanFinished;
+                return control;
+            });
+
+            // Bytes for a stored thumbnail path, through the cache's own read and therefore
+            // through AppWriter's check that the path stays under the cache root.
+            builder.Services.AddSingleton(serviceProvider => new ApiThumbnailSource(
+                serviceProvider.GetRequiredService<ThumbnailCache>().ReadBytes,
+                serviceProvider.GetRequiredService<ILogger<ApiThumbnailSource>>()));
+
+            // The keys, for the Settings list. The server builds its own instance over the same
+            // connection string; the repository holds no state.
+            builder.Services.AddSingleton(_ => new ApiKeyRepository(connectionString));
+
+            builder.Services.AddSingleton(serviceProvider =>
+            {
+                var scan = serviceProvider.GetRequiredService<ApiScanControl>();
+                var server = new GalactiLog.Api.ApiServer(
+                    new GalactiLog.Api.ApiHostServices
+                    {
+                        Database = serviceProvider.GetRequiredService<DatabaseConnectionString>(),
+                        Settings = settingsStore,
+                        Scan = scan,
+                        Thumbnails = serviceProvider.GetRequiredService<ApiThumbnailSource>(),
+                        Changes = serviceProvider.GetRequiredService<ApiNotesFeed>(),
+                    },
+                    serviceProvider.GetRequiredService<ILoggerFactory>());
+                return new LocalApiService(
+                    server,
+                    // The memo, so starting the server reads no database on the UI thread.
+                    () => currentGeneral.Value,
+                    handler => settingsStore.GeneralChanged += handler,
+                    handler => settingsStore.GeneralChanged -= handler,
+                    onStopping: scan.Close,
+                    logger: serviceProvider.GetRequiredService<ILogger<LocalApiService>>());
+            });
+        }
         builder.Services.AddSingleton(serviceProvider => new StatusBarViewModel(
             serviceProvider.GetRequiredService<ScanStatusService>(),
             serviceProvider.GetRequiredService<ScanCoordinator>().Cancel,
@@ -1667,7 +1744,10 @@ public static class AppHost
                             mosaicId => serviceProvider.GetRequiredService<MainWindowViewModel>().OpenMosaic(mosaicId),
                             serviceProvider.GetRequiredService<ILogger<CreateMosaicViewModel>>()),
                     }).ConfigureAwait(true);
-                }));
+                },
+                // A note written through the local API re-reads on the open page. Null on a host
+                // with no server.
+                apiNotes: serviceProvider.GetService<ApiNotesFeed>()));
 
         // Spec 12.4's Copy Frame List page (Phase 14A Task 4). Per opening, so a factory keyed on
         // the group key and the checked nights, the same shape the merge dialog uses. Every
@@ -1714,15 +1794,29 @@ public static class AppHost
                     // own slot. The page resolves the rig and holds the frames and their gradings;
                     // this lambda is the one place the two shapes meet, and it is here rather than
                     // on either view-model so neither has to name a type the other declares.
-                    createQualityPanel: (frames, gradings, rigKey, excludedChanged) => new QualityPanelViewModel(
-                        [.. frames.Select(frame => new QualityPanelFrame(
-                            frame,
-                            gradings.TryGetValue(frame.ImageId, out var grading) ? grading : null))],
-                        rigKey,
-                        settingsStore.GetGeneral,
-                        settingsStore.MutateGeneral,
-                        excludedChanged,
-                        logger: serviceProvider.GetRequiredService<ILogger<QualityPanelViewModel>>()),
+                    // The quick-fill presets are resolved here too, from the typed values, the source
+                    // mode and the rig history the page read off the UI thread, so the panel parses
+                    // no settings JSON and names no Data type.
+                    createQualityPanel: (frames, gradings, rigKey, history, excludedChanged) =>
+                    {
+                        var general = settingsStore.GetGeneral();
+                        return new QualityPanelViewModel(
+                            [.. frames.Select(frame => new QualityPanelFrame(
+                                frame,
+                                gradings.TryGetValue(frame.ImageId, out var grading) ? grading : null))],
+                            rigKey,
+                            settingsStore.GetGeneral,
+                            settingsStore.MutateGeneral,
+                            excludedChanged,
+                            logger: serviceProvider.GetRequiredService<ILogger<QualityPanelViewModel>>(),
+                            presets: QualityPresets.Resolve(
+                                WbppSettingsRead.ReadPresetSource(general.WbppPresetSourceDocument),
+                                WbppSettingsRead.ReadPresetsByRig(general.WbppQualityPresetsByRigDocument).For(rigKey),
+                                history));
+                    },
+                    readRigHistory: (rig, filters) => serviceProvider
+                        .GetRequiredService<RigPresetHistoryQuery>()
+                        .Read(rig.Telescope, rig.Camera, filters),
                     logger: serviceProvider.GetRequiredService<ILogger<WbppExportViewModel>>()));
 
         // Spec 12.13's in-app stacking copy: one for the process, so a copy outlives the export
@@ -2057,7 +2151,16 @@ public static class AppHost
                 phd2Profiles: phd2Profiles,
                 // Spec 12.15's third write: a telescope or camera rename moves every stored
                 // rig_label, and the repository reads and splits the labels itself.
-                rewriteRigLabels: serviceProvider.GetRequiredService<CustomColumnRepository>().RewriteRigLabels);
+                rewriteRigLabels: serviceProvider.GetRequiredService<CustomColumnRepository>().RewriteRigLabels,
+                // The WBPP quality presets section: typed values and the source choice, saved as
+                // you go through MutateGeneral, with the rig history read once per rig change.
+                wbppPresets: new WbppPresetsViewModel(
+                    settingsStore.GetGeneral,
+                    settingsStore.MutateGeneral,
+                    () => serviceProvider.GetRequiredService<RigPresetHistoryQuery>().ListRigs(),
+                    (telescope, camera) => serviceProvider.GetRequiredService<RigPresetHistoryQuery>()
+                        .ReadAllFilters(telescope, camera),
+                    logger: serviceProvider.GetRequiredService<ILogger<WbppPresetsViewModel>>()));
 
             if (tab.PendingLoad is { } pendingTabLoad)
             {
@@ -2390,7 +2493,25 @@ public static class AppHost
             // adds no fourth line to that count while still following the one process-level
             // derivedDataNotifier every other follower does.
             subscribeFilterUnionRefresh: handler => derivedDataNotifier.Changed += handler,
-            unsubscribeFilterUnionRefresh: handler => derivedDataNotifier.Changed -= handler));
+            unsubscribeFilterUnionRefresh: handler => derivedDataNotifier.Changed -= handler,
+            // The Local API section. Null on a host with no server (the CLI's), which hides it.
+            localApi: serviceProvider.GetService<LocalApiService>() is { } localApi
+                ? new LocalApiPanel(
+                    () => localApi.Status,
+                    handler => localApi.StatusChanged += handler,
+                    handler => localApi.StatusChanged -= handler,
+                    localApi.Retry,
+                    LocalNetworkAddresses.Current,
+                    serviceProvider.GetRequiredService<ShellIntegration>().CopyTextAsync,
+                    new ApiKeysViewModel(
+                        serviceProvider.GetRequiredService<ApiKeyRepository>().List,
+                        serviceProvider.GetRequiredService<ApiKeyRepository>().Create,
+                        serviceProvider.GetRequiredService<ApiKeyRepository>().Revoke,
+                        serviceProvider.GetRequiredService<ApiKeyRepository>().Delete,
+                        serviceProvider.GetRequiredService<ShellIntegration>().CopyTextAsync,
+                        () => currentGeneral.Value,
+                        logger: serviceProvider.GetRequiredService<ILogger<ApiKeysViewModel>>()))
+                : null));
 
         // TRACKING item 16: one factory per real tab, invoked on the tab's first visit. The
         // factories resolve DI singletons, which are themselves built on first resolve, so a
@@ -3056,6 +3177,9 @@ public static class AppHost
             WbppStagingPathDocument = null,
             WbppExclusionsDocument = null,
             WbppQualityByRigDocument = null,
+            // The quality chips' quick-fill presets and their source mode: export page settings too.
+            WbppQualityPresetsByRigDocument = null,
+            WbppPresetSourceDocument = null,
             // Written by the telemetry sender once a day; feeds no derived data.
             TelemetryLastSent = null,
             // The telemetry decision keys: read only by the sender and the builder.

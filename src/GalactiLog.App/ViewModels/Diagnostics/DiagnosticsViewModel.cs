@@ -539,7 +539,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
             $"{run.Discovered} discovered, {run.NewFiles} new, {run.ChangedFiles} changed, " +
             $"{run.Completed} completed, {run.Failed} failed, {run.SkippedCalibration} calibration skipped, " +
             $"{run.Removed} removed, {run.Phd2Found} guide logs found, " +
-            $"{run.Phd2Ingested} guide logs ingested, {run.Phd2Failed} guide logs failed");
+            $"{run.Phd2Ingested} guide logs imported, {run.Phd2Failed} guide logs failed");
 
     /// <summary>A stored instant as UTC. Diagnostics and a support bundle read UTC deliberately:
     /// spec 5.8.1's display zone is for the library screens, and a support request is answered

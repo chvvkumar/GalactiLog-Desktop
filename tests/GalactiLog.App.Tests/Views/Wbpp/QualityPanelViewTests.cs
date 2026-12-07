@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using GalactiLog.App.Tests.TestSupport;
+using GalactiLog.App.Controls;
 using GalactiLog.App.Tests.ViewModels.Wbpp;
 using GalactiLog.App.ViewModels.TargetDetail.Wbpp;
 using GalactiLog.App.Views.TargetDetail.Wbpp;
@@ -25,7 +26,7 @@ namespace GalactiLog.App.Tests.Views.Wbpp;
 /// Every layout case hosts the panel at its <b>real allotment inside the export window</b>
 /// (HANDOFF 5.2 item 48, TRACKING section 5), read from the shipped
 /// <c>WbppExportWindow.axaml</c> rather than from a stated figure: the window declares
-/// <c>Width="1000"</c> and <c>MinWidth="860"</c>, and the body scroller's own StackPanel carries
+/// <c>Width="900"</c> and <c>MinWidth="860"</c>, and the body scroller's own StackPanel carries
 /// <c>Margin="20"</c>, so the panel's slot is <see cref="PanelAllotment"/> at the opening width and
 /// <see cref="MinimumAllotment"/> at the narrowest the user can drag it to.
 /// </para>
@@ -37,9 +38,9 @@ namespace GalactiLog.App.Tests.Views.Wbpp;
 public class QualityPanelViewTests
 {
     /// <summary>The export page's body content width at the window's opening size:
-    /// <c>WbppExportWindow.axaml</c>'s <c>Width="1000"</c> less the body StackPanel's 20 margin on
+    /// <c>WbppExportWindow.axaml</c>'s <c>Width="900"</c> less the body StackPanel's 20 margin on
     /// each side.</summary>
-    private const double PanelAllotment = 960d;
+    private const double PanelAllotment = 860d;
 
     /// <summary>The narrowest slot the page can give this panel: the same window's
     /// <c>MinWidth="860"</c> less the same two margins.</summary>
@@ -213,6 +214,50 @@ public class QualityPanelViewTests
         window.Close();
     }
 
+    /// <summary>The presets draw one button per resolved cell on the chips that have any, each with
+    /// a tooltip naming its origin, and the toolbar carries the one help glyph for them.</summary>
+    [AvaloniaFact]
+    public void QualityPanelView_DrawsEachChipsPresetsWithTheirOriginTooltips_AndOneHelpGlyph()
+    {
+        var model = QualityPanelViewModelTests.Build(
+            [Entry(Frame("a.fits", hfr: 1d, eccentricity: 0.4d, stars: 900))],
+            out _,
+            enabled: true,
+            presets: QualityPanelViewModelTests.SamplePresets());
+        foreach (var chip in model.Chips.Where(chip => chip.Metric is WbppMetric.Ecc or WbppMetric.Hfr or WbppMetric.Stars))
+        {
+            chip.EnableCommand.Execute(null);
+        }
+
+        var (window, view) = Show(model);
+
+        var buttons = Named<ItemsControl>(view, "Chips").GetVisualDescendants()
+            .OfType<ItemsControl>()
+            .Where(items => items.Name == "Presets")
+            .SelectMany(items => items.GetVisualDescendants().OfType<Button>())
+            .Where(button => button.IsEffectivelyVisible)
+            .ToList();
+
+        Assert.Equal(
+            ["Balanced 2.40", "Strict 0.55", "Balanced 0.65", "Relaxed 0.75", "Strict 300"],
+            buttons.Select(button => (string?)button.Content));
+        Assert.Equal(
+            [
+                "From this rig's history: median + 3 MAD across the filters in this export",
+                "Default",
+                "Default",
+                "Default",
+                "Entered in Settings",
+            ],
+            buttons.Select(button => (string?)ToolTip.GetTip(button)));
+
+        var help = Named<HelpButton>(view, "PresetsHelp");
+        Assert.Equal("export.quality-presets", help.Topic);
+        Assert.True(help.IsEffectivelyVisible);
+
+        window.Close();
+    }
+
     /// <summary>
     /// Spec 12.13: "a mark in a fixed trailing slot present on every cell, so the digits keep one
     /// right edge whether a row failed or not". The slot is rendered on a passing cell and on a
@@ -292,7 +337,7 @@ public class QualityPanelViewTests
     /// One floor per row rather than one constant for both, because the two rows do not have the
     /// same slack and a single figure hides which of them is the binding one.</param>
     [AvaloniaTheory]
-    [InlineData(PanelAllotment, 170d)]
+    [InlineData(PanelAllotment, 104d)]
     [InlineData(MinimumAllotment, 64d)]
     public void QualityPanelView_LaysOutInsideItsAllotment_WithNoHorizontalOverflow(
         double allotment,

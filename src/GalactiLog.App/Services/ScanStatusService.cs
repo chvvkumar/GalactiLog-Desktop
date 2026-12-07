@@ -279,10 +279,24 @@ public sealed partial class ScanStatusService : ObservableObject, IDisposable
             // in the flyout, and a sub-job left running would outlive the scan that owns it.
             FinishPhd2SubJob(result, summary == ScanJobSummary ? SubJobSummary : summary);
 
+            // The files the run could not import, and why. The notice names the first few by file
+            // name and is a Warning, which stays until dismissed: a Success notice is gone in
+            // three seconds, before anyone has read a file name. The flyout keeps a longer list
+            // with full paths. The bar's own line stays the counts alone, since it is one line.
+            var failures = e.Outcome?.Failures ?? [];
+            var failedCount = e.Outcome?.Failed ?? 0;
+            var noticeText = WithLines(completion, ScanCompletionNotice.FailureLines(
+                failures, failedCount, ScanCompletionNotice.NoticeFailureLines, fullPath: false));
+            var jobSummary = WithLines(summary, ScanCompletionNotice.FailureLines(
+                failures, failedCount, ScanCompletionNotice.SummaryFailureLines, fullPath: true));
+            NoticeKind? noticeKind = failures.Count > 0 && result == JobResult.Succeeded
+                ? NoticeKind.Warning
+                : null;
+
             // The notice goes through the job's own Finish, the one path every job reports by,
             // carrying the counts rather than the flyout's generic summary. A second Show here
             // would put two notices up for one scan.
-            finished?.Finish(result, summary, completion);
+            finished?.Finish(result, jobSummary, noticeText, noticeKind);
 
             IsRunning = _coordinator.IsRunning;
             if (!IsRunning)
@@ -354,6 +368,9 @@ public sealed partial class ScanStatusService : ObservableObject, IDisposable
         });
         return notice.Title + ": " + notice.Body;
     }
+
+    private static string WithLines(string first, IReadOnlyList<string> lines)
+        => lines.Count == 0 ? first : first + Environment.NewLine + string.Join(Environment.NewLine, lines);
 
     /// <summary>The scan's snake_case job kind token (spec 12). One token, not a second
     /// vocabulary beside <c>ScanTaskNames</c>: the seven task names are phases within this one

@@ -55,7 +55,10 @@ jobs:
         shell: bash
         run: git tag -l | bash tools/derive-version.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
+      # Not on snd: the suite is run locally before a push there, and the one runner is better
+      # spent on the build. dev and main still gate their release on it.
       - name: Test
+        if: github.ref_name != 'snd'
         shell: bash
         run: dotnet test -c Release --blame-hang-timeout 2m --blame-hang-dump-type mini
 

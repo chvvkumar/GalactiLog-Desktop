@@ -131,12 +131,14 @@ public sealed partial class JobRegistry : ObservableObject
             job.Percent = percent;
         });
 
-    internal void Finish(JobViewModel job, JobResult result, string summary, string? noticeText, bool implicitFinish)
+    internal void Finish(
+        JobViewModel job, JobResult result, string summary, string? noticeText, bool implicitFinish,
+        NoticeKind? noticeKind = null)
     {
         // Stamped here, on the caller's thread, rather than inside the post, so the duration is
         // the job's and not the job's plus the dispatcher queue's.
         var finishedAt = _now();
-        var notice = NoticeFor(job.Title, result, summary, noticeText, implicitFinish, job.Notify);
+        var notice = NoticeFor(job.Title, result, summary, noticeText, implicitFinish, job.Notify, noticeKind);
 
         _post(() =>
         {
@@ -167,7 +169,7 @@ public sealed partial class JobRegistry : ObservableObject
     /// a success nobody reported (Task 3 review finding 7). A failure always says so.</summary>
     internal static (string Text, NoticeKind Kind)? NoticeFor(
         string title, JobResult result, string summary, string? noticeText, bool implicitFinish,
-        bool notify = true)
+        bool notify = true, NoticeKind? noticeKind = null)
     {
         if ((!notify || implicitFinish) && result != JobResult.Failed)
         {
@@ -178,9 +180,9 @@ public sealed partial class JobRegistry : ObservableObject
 
         return result switch
         {
-            JobResult.Failed => (Or(title + " failed"), NoticeKind.Error),
-            JobResult.Cancelled => (Or(title + " cancelled"), NoticeKind.Info),
-            _ => (Or(title + " finished"), NoticeKind.Success),
+            JobResult.Failed => (Or(title + " failed"), noticeKind ?? NoticeKind.Error),
+            JobResult.Cancelled => (Or(title + " cancelled"), noticeKind ?? NoticeKind.Info),
+            _ => (Or(title + " finished"), noticeKind ?? NoticeKind.Success),
         };
     }
 }
@@ -222,25 +224,29 @@ public sealed class JobHandle : IDisposable
     /// <param name="result">The outcome.</param>
     /// <param name="summary">The one-line summary the flyout keeps.</param>
     /// <param name="notice">The notice text, when it should say more than the summary. Null uses
-    /// the summary. The kind still follows <paramref name="result"/>.</param>
-    public void Finish(JobResult result, string summary, string? notice = null)
-        => Finish(result, summary, notice, implicitFinish: false);
+    /// the summary.</param>
+    /// <param name="noticeKind">The notice kind, when it should not follow
+    /// <paramref name="result"/>: a run that succeeded but has something to warn about. Null
+    /// follows the result.</param>
+    public void Finish(JobResult result, string summary, string? notice = null, NoticeKind? noticeKind = null)
+        => Finish(result, summary, notice, implicitFinish: false, noticeKind);
 
     /// <summary>Finishes an unfinished job as <see cref="JobResult.Succeeded"/> with an empty
-    /// summary, so a caller that throws past its own <see cref="Finish(JobResult, string, string?)"/>
+    /// summary, so a caller that throws past its own <see cref="Finish(JobResult, string, string?, NoticeKind?)"/>
     /// leaves no phantom running job in the flyout. Does nothing to a job that already finished.
     /// It raises no notice, since its caller may have thrown.
     /// </summary>
     public void Dispose() => Finish(JobResult.Succeeded, "", null, implicitFinish: true);
 
-    private void Finish(JobResult result, string summary, string? notice, bool implicitFinish)
+    private void Finish(
+        JobResult result, string summary, string? notice, bool implicitFinish, NoticeKind? noticeKind = null)
     {
         if (Interlocked.Exchange(ref _finished, 1) != 0)
         {
             return;
         }
 
-        _registry.Finish(_job, result, summary, notice, implicitFinish);
+        _registry.Finish(_job, result, summary, notice, implicitFinish, noticeKind);
     }
 }
 

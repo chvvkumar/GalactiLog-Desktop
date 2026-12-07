@@ -19,12 +19,6 @@ namespace GalactiLog.Core.Wbpp;
 /// it.</para></summary>
 public static class QualityFilter
 {
-    /// <summary>The quick-fill thresholds offered on the eccentricity limit, in order: strict,
-    /// balanced, relaxed. Eccentricity is the one constrained metric whose meaning is rig
-    /// independent, which is why it is the only one with presets. The labels are the panel's, not
-    /// this file's.</summary>
-    public static IReadOnlyList<double> EccentricityPresets { get; } = [0.55, 0.65, 0.75];
-
     /// <summary>How many decimals the metric is displayed and compared with in a failure sentence.
     /// Detected stars is a count and carries none; every other metric carries two.</summary>
     public static int Decimals(WbppMetric metric) => metric == WbppMetric.Stars ? 0 : 2;
@@ -84,9 +78,12 @@ public static class QualityFilter
     public static string Format(WbppMetric metric, double value) => ToFixed(value, Decimals(metric));
 
     /// <summary>The constraint a freshly added chip carries: enabled, with no value, and with the
-    /// comparison the metric's polarity implies. It gates nothing until the user types a number,
-    /// and the threshold is deliberately not seeded from the data under judgment, which would
-    /// always pass most of that data and read as authority it does not have.</summary>
+    /// comparison the metric's polarity implies. It gates nothing until the user types a number
+    /// or clicks a preset (<see cref="QualityPresets"/>), and the threshold is deliberately never
+    /// applied automatically and never seeded from the frames under judgment, which would always
+    /// pass most of that data and read as authority it does not have. A preset may come from the
+    /// rig's whole-library history or from the user's typed values, and is click-to-fill
+    /// only.</summary>
     public static RawConstraint EmptyConstraintFor(WbppMetric metric)
         => new(metric, BetterWhenHigh(metric) ? ConstraintOp.AtLeast : ConstraintOp.AtMost, null, true);
 

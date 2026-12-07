@@ -12,8 +12,9 @@ using Microsoft.Extensions.Logging;
 
 namespace GalactiLog.Data.Ingest;
 
-// What started a scan. Persisted (lowercased) in scan_runs.trigger, spec 5.13.
-public enum ScanTrigger { Manual, Watcher, Scheduler, Cli, FirstRun }
+// What started a scan. Persisted (lowercased) in scan_runs.trigger, spec 5.13. Api is a scan a
+// client of the local API asked for; it runs exactly as a manual one does.
+public enum ScanTrigger { Manual, Watcher, Scheduler, Cli, FirstRun, Api }
 
 /// <summary>
 /// Spec 10.3's two per-run arguments (PAR-013). Neither is a settings key and neither is
@@ -55,7 +56,37 @@ public sealed record ScanRunOutcome(
 {
     public static readonly ScanRunOutcome AlreadyRunning =
         new(null, "pending", 0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary>The files counted in <see cref="Failed"/> and why each was refused, up to
+    /// <see cref="ScanWriter.RejectionCap"/>. It has no scan_runs column: the durable per-file
+    /// record is the run's <c>file_rejected</c> activity events, and this is what lets the
+    /// completion summary name the files without reading them back. An init property rather than
+    /// a constructor parameter, so the record's positional shape is unchanged.</summary>
+    public IReadOnlyList<ScanFileFailure> Failures { get; init; } = [];
+
+    // The counters are the outcome and the list is detail, so equality is the counters alone. A
+    // list compares by reference, and the generated equality would make two outcomes with the
+    // same counters unequal.
+    public bool Equals(ScanRunOutcome? other)
+        => other is not null
+            && RunId == other.RunId && State == other.State && Discovered == other.Discovered
+            && NewFiles == other.NewFiles && ChangedFiles == other.ChangedFiles
+            && Completed == other.Completed && Failed == other.Failed
+            && SkippedCalibration == other.SkippedCalibration && Removed == other.Removed
+            && Phd2Found == other.Phd2Found && Phd2Ingested == other.Phd2Ingested
+            && Phd2Failed == other.Phd2Failed && Phd2SkippedUnchanged == other.Phd2SkippedUnchanged
+            && Phd2Empty == other.Phd2Empty && Phd2Removed == other.Phd2Removed;
+
+    public override int GetHashCode()
+        => HashCode.Combine(RunId, State, Discovered, NewFiles, ChangedFiles, Completed, Failed, Removed);
 }
+
+/// <summary>One file a scan could not import.</summary>
+/// <param name="FilePath">The file's full path.</param>
+/// <param name="FileName">Its name alone, for a surface too narrow for the path.</param>
+/// <param name="Reason">Why the reader refused it, in the reader's own words ("truncated file").
+/// </param>
+public sealed record ScanFileFailure(string FilePath, string FileName, string Reason);
 
 /// <summary>
 /// What a finished scan reports to <see cref="ScanCoordinator.ScanFinished"/>.
@@ -161,6 +192,10 @@ public sealed class ScanCoordinator(
     public event EventHandler<ScanFinishedEventArgs>? ScanFinished;
 
     public bool IsRunning { get { lock (_gate) return _running; } }
+
+    /// <summary>True while a trigger that arrived during the running scan is recorded, so one
+    /// more scan starts when this one finishes. Read by the local API's scan status.</summary>
+    public bool HasPendingFollowUp { get { lock (_gate) return _pending; } }
 
     // Phase 7 fixer item 1 (phase finding 1): the scan gate used to be one-way. The retry asked
     // IsRunning before it started, but nothing stopped a scan from starting underneath a retry
@@ -417,6 +452,7 @@ public sealed class ScanCoordinator(
         var guideLogs = new List<DiscoveredFile>();
         int? startedActivityId = null;
         int newFiles = 0, changedFiles = 0, completed = 0, failed = 0, skippedCalibration = 0, removed = 0;
+        IReadOnlyList<ScanFileFailure> failures = [];
         var phd2 = Phd2PassResult.Disabled;
         var cancelled = false;
 
@@ -456,7 +492,7 @@ public sealed class ScanCoordinator(
             }
             RaiseProgress(ScanTaskNames.Classify, discovered.Count, discovered.Count, "Classification complete", force: true);
 
-            (completed, failed, skippedCalibration) =
+            (completed, failed, skippedCalibration, failures) =
                 await RunIngestAsync(toIngest, general, options, startedActivityId, ct).ConfigureAwait(false);
 
             // Spec 10.5's between-phases checkpoint: a cancelled run skips orphan pruning and
@@ -541,7 +577,7 @@ public sealed class ScanCoordinator(
             completed, failed, skippedCalibration, removed, phd2, errorText: null);
         return new ScanRunOutcome(runId, state, discovered.Count, newFiles, changedFiles,
             completed, failed, skippedCalibration, removed, phd2.Found, phd2.Ingested, phd2.Failed,
-            phd2.SkippedUnchanged, phd2.Empty, phd2.Removed);
+            phd2.SkippedUnchanged, phd2.Empty, phd2.Removed) { Failures = failures };
     }
 
     private async Task<ScanRunOutcome> RunTargetedPipelineAsync(
@@ -565,6 +601,7 @@ public sealed class ScanCoordinator(
 
         int? startedActivityId = null;
         int newFiles = 0, changedFiles = 0, completed = 0, failed = 0, skippedCalibration = 0;
+        IReadOnlyList<ScanFileFailure> failures = [];
         var cancelled = false;
 
         try
@@ -593,7 +630,7 @@ public sealed class ScanCoordinator(
                 }
             }
 
-            (completed, failed, skippedCalibration) =
+            (completed, failed, skippedCalibration, failures) =
                 await RunIngestAsync(toIngest, general, options: null, startedActivityId, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
@@ -622,17 +659,17 @@ public sealed class ScanCoordinator(
         RecordTerminal(runId, startedActivityId, state, accepted.Count, newFiles, changedFiles,
             completed, failed, skippedCalibration, removed: 0, Phd2PassResult.Disabled, errorText: null);
         return new ScanRunOutcome(runId, state, accepted.Count, newFiles, changedFiles,
-            completed, failed, skippedCalibration, 0);
+            completed, failed, skippedCalibration, 0) { Failures = failures };
     }
 
     // The ingest stage, shared by both pipelines: one long-lived tracking context, one
     // ScanWriter, and ScanPipeline's walk/reader/writer structure (spec 10.6).
-    private async Task<(int Completed, int Failed, int SkippedCalibration)> RunIngestAsync(
+    private async Task<(int Completed, int Failed, int SkippedCalibration, IReadOnlyList<ScanFileFailure> Failures)> RunIngestAsync(
         IReadOnlyList<DiscoveredFile> files, Core.Settings.GeneralSettings general, ScanRunOptions? options,
         int? startedActivityId, CancellationToken ct)
     {
-        RaiseProgress(ScanTaskNames.Ingest, 0, files.Count, "Ingesting files...", force: true);
-        if (files.Count == 0) return (0, 0, 0);
+        RaiseProgress(ScanTaskNames.Ingest, 0, files.Count, "Importing files...", force: true);
+        if (files.Count == 0) return (0, 0, 0, []);
 
         using var context = new GalactiLogContext(GalactiLogContextOptions.Create(connectionString, tracking: true));
         var writer = new ScanWriter(context, targetResolver, startedActivityId, Warn, general.MosaicKeywords);
@@ -653,7 +690,7 @@ public sealed class ScanCoordinator(
                 () =>
                 {
                     var current = Interlocked.Increment(ref step);
-                    RaiseProgress(ScanTaskNames.Ingest, current, files.Count, $"Ingested {current}/{files.Count} files");
+                    RaiseProgress(ScanTaskNames.Ingest, current, files.Count, $"Imported {current}/{files.Count} files");
                 },
                 Warn, ct).ConfigureAwait(false);
         }
@@ -665,8 +702,8 @@ public sealed class ScanCoordinator(
             _logger.LogInformation("Scan cancelled after {Completed} of {Total} files", writer.Completed, files.Count);
         }
 
-        RaiseProgress(ScanTaskNames.Ingest, Volatile.Read(ref step), files.Count, "Ingest complete", force: true);
-        return (writer.Completed, writer.Failed, writer.SkippedCalibration);
+        RaiseProgress(ScanTaskNames.Ingest, Volatile.Read(ref step), files.Count, "Import complete", force: true);
+        return (writer.Completed, writer.Failed, writer.SkippedCalibration, writer.Rejections);
     }
 
     // Raised on the calling thread (spec 4.2): whichever thread reached the reporting point,
@@ -1478,7 +1515,7 @@ public sealed class ScanCoordinator(
     {
         if (state == "failed") return $"Scan failed: {errorText ?? "unknown error"}";
         var counts =
-            $"{newFiles} new, {changedFiles} changed, {completed} ingested, {failed} failed, " +
+            $"{newFiles} new, {changedFiles} changed, {completed} imported, {failed} failed, " +
             $"{skippedCalibration} calibration skipped, {removed} removed";
         return state == "cancelled" ? $"Scan cancelled ({counts})" : $"Scan complete ({counts})";
     }
@@ -1503,6 +1540,7 @@ public sealed class ScanCoordinator(
         ScanTrigger.Scheduler => "scheduler",
         ScanTrigger.Cli => "cli",
         ScanTrigger.FirstRun => "first_run",
+        ScanTrigger.Api => "api",
         _ => "manual",
     };
 }

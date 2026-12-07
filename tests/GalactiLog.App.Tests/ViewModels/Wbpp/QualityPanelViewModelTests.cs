@@ -817,6 +817,48 @@ public class QualityPanelViewModelTests
         Assert.Equal(["pass-a.fits", "pass-b.fits", "fail.fits", "unmeasured.fits"], panel.Rows.Select(row => row.FileName));
     }
 
+    // ---- the quick-fill presets ---------------------------------------------------------------
+
+    /// <summary>Each chip gets its own metric's resolved cells and nothing else: a metric the
+    /// host resolved nothing for shows no buttons, and no panel without presets shows any.</summary>
+    [Fact]
+    public void EachChip_ShowsItsOwnMetricsResolvedPresets_AndAMetricWithNoneShowsNone()
+    {
+        var panel = Build([Entry(Frame("a.fits", hfr: 1d))], out _, presets: SamplePresets());
+
+        IReadOnlyList<string> Captions(WbppMetric metric)
+            => [.. panel.Chips.Single(chip => chip.Metric == metric).Presets.Select(preset => preset.Caption)];
+
+        Assert.Equal(["Balanced 2.40"], Captions(WbppMetric.Hfr));
+        Assert.Equal(["Strict 0.55", "Balanced 0.65", "Relaxed 0.75"], Captions(WbppMetric.Ecc));
+        Assert.Empty(Captions(WbppMetric.Fwhm));
+        Assert.Equal(["Strict 300"], Captions(WbppMetric.Stars));
+        Assert.Empty(Captions(WbppMetric.Rms));
+
+        var bare = Build([Entry(Frame("a.fits", hfr: 1d))], out _);
+        Assert.All(bare.Chips, chip => Assert.False(chip.HasPresets));
+    }
+
+    /// <summary>Clicking a Stars preset filters at least that many stars, end to end through the
+    /// panel's verdicts.</summary>
+    [Fact]
+    public void AStarsPreset_FiltersAtLeast_ThroughThePanel()
+    {
+        var panel = Build(
+            [Entry(Frame("rich.fits", stars: 500)), Entry(Frame("poor.fits", stars: 100))],
+            out _,
+            enabled: true,
+            presets: SamplePresets());
+        var stars = panel.Chips.Single(chip => chip.Metric == WbppMetric.Stars);
+        stars.EnableCommand.Execute(null);
+
+        stars.ApplyPresetCommand.Execute(stars.Presets[0]);
+
+        Assert.Equal(new RawConstraint(WbppMetric.Stars, ConstraintOp.AtLeast, 300d, true), stars.Constraint);
+        Assert.Equal(1, panel.Totals.Copy);
+        Assert.Equal(1, panel.Totals.Exclude);
+    }
+
     // ---- helpers ------------------------------------------------------------------------------
 
     /// <summary>Two passing frames, one failing and one unmeasured under one enabled HFR chip.</summary>
@@ -868,7 +910,8 @@ public class QualityPanelViewModelTests
         out SettingsSpy spy,
         bool enabled = false,
         Action<IReadOnlyCollection<Guid>>? excludedChanged = null,
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null,
+        IReadOnlyDictionary<WbppMetric, IReadOnlyList<ResolvedPreset>>? presets = null)
     {
         var stored = new WbppQualityState(enabled, QualityBaseline.Session, []);
         var panelSpy = new SettingsSpy(General((Rig, stored)));
@@ -880,8 +923,24 @@ public class QualityPanelViewModelTests
             () => panelSpy.Current,
             panelSpy.Mutate,
             excludedChanged: excludedChanged,
-            delay: delay);
+            delay: delay,
+            presets: presets);
     }
+
+    /// <summary>The presets a case hands the panel: Ecc's fixed ladder, a lone Balanced HFR cell
+    /// from history and a Stars floor the user typed. FWHM and RMS have nothing to offer.</summary>
+    internal static IReadOnlyDictionary<WbppMetric, IReadOnlyList<ResolvedPreset>> SamplePresets()
+        => new Dictionary<WbppMetric, IReadOnlyList<ResolvedPreset>>
+        {
+            [WbppMetric.Ecc] =
+            [
+                new(PresetStep.Strict, 0.55, PresetOrigin.Default),
+                new(PresetStep.Balanced, 0.65, PresetOrigin.Default),
+                new(PresetStep.Relaxed, 0.75, PresetOrigin.Default),
+            ],
+            [WbppMetric.Hfr] = [new(PresetStep.Balanced, 2.4, PresetOrigin.History)],
+            [WbppMetric.Stars] = [new(PresetStep.Strict, 300, PresetOrigin.Entered)],
+        };
 
     private static VerdictRowViewModel Row(QualityPanelViewModel panel, string stem)
         => panel.Rows.Single(row => row.FileName == stem + ".fits");
