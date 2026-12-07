@@ -32,8 +32,11 @@ internal sealed class ErrorEnvelopeMiddleware(RequestDelegate next, ILogger<Erro
         }
         catch (Exception error)
         {
-            // The path, never the query string or a header: neither belongs in a log file.
-            logger.LogError(error, "The local API failed serving {Method} {Path}", context.Request.Method, context.Request.Path.Value);
+            // The path, never the query string or a header: neither belongs in a log file. The
+            // path arrives percent-decoded, so a caller can put a line break in it; without them
+            // it cannot start a line of its own in the log.
+            var path = (context.Request.Path.Value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+            logger.LogError(error, "The local API failed serving {Method} {Path}", context.Request.Method, path);
             await ApiErrorWriter.WriteAsync(context, StatusCodes.Status500InternalServerError, "Internal server error");
             return;
         }
