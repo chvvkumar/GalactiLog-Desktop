@@ -250,12 +250,28 @@ public sealed class StagingCopierTests : IDisposable
         });
         using var writer = Writer();
         var real = StagingIo.For(writer);
+        var held = 0;
+        var poolFull = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var io = real with
         {
-            // Every file but the first holds its second read until the cancel, so it is in flight then.
+            // Every file but the first holds its second read until the cancel, so it is in flight
+            // then. The first file waits for the rest of the pool to be holding before it reads:
+            // the pool starts its workers one after another, and a 100-byte copy can otherwise
+            // finish and cancel the run before the last of them has opened its file.
             OpenSource = path => Path.GetFileName(path) == "frame1.fits"
-                ? real.OpenSource(path)
-                : new SeamStream(real.OpenSource(path), beforeRead: n => n > 1 ? new ValueTask(gate.Task) : ValueTask.CompletedTask),
+                ? new SeamStream(real.OpenSource(path), beforeRead: _ => new ValueTask(poolFull.Task))
+                : new SeamStream(real.OpenSource(path), beforeRead: n =>
+                {
+                    if (n <= 1)
+                    {
+                        return ValueTask.CompletedTask;
+                    }
+                    if (Interlocked.Increment(ref held) == StagingCopier.PoolSize - 1)
+                    {
+                        poolFull.TrySetResult();
+                    }
+                    return new ValueTask(gate.Task);
+                }),
         };
 
         var result = await new StagingCopier(io).RunAsync(Request(), progress, cts.Token);
