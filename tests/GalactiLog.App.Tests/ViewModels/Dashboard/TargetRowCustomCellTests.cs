@@ -493,6 +493,25 @@ public class TargetRowCustomCellTests
         Assert.Single(harness.List.Columns, column => column.Key == priority.Slug);
     }
 
+    [Fact]
+    public void AColumnAddedBetweenTwoQueriesOfTheSameTargets_DrawsItsCellOnTheRowsAlreadyOnScreen()
+    {
+        // The same targets in the same order take Load's in-place path, which keeps the row
+        // objects. A row that reconciles against the wiring it was built with never learns of a
+        // column created in Settings since: the header labelled it and every row drew nothing
+        // under it until a restart or a page change rebuilt the rows.
+        var harness = new Harness([]);
+        var row = harness.LoadOneRow();
+        Assert.Empty(row.CustomCells);
+
+        var copied = CustomColumnTestFactory.Boolean("Copied");
+        harness.Define(copied);
+        harness.Load(Resolved(FirstTarget, "M 31"));
+
+        Assert.Same(row, harness.List.Rows[0]);
+        Assert.Equal([copied.Name], row.CustomCells.Select(cell => cell.Label));
+    }
+
     // ---- fixture ----
 
     private static TargetRow Resolved(Guid targetId, string name) => new(
@@ -539,11 +558,15 @@ public class TargetRowCustomCellTests
     // inline, the same shape AutosaveFieldTests uses, so nothing here needs a dispatcher.
     private sealed class Harness
     {
-        private readonly IReadOnlyList<CustomColumnDefinition> _definitions;
+        private IReadOnlyList<CustomColumnDefinition> _definitions;
         private DisplaySettings _stored = new();
         private TargetListViewModel? _list;
 
         public Harness(IReadOnlyList<CustomColumnDefinition> definitions) => _definitions = definitions;
+
+        /// <summary>Replaces what the catalogue answers, as the Custom columns tab does between two
+        /// visits to the dashboard.</summary>
+        public void Define(params CustomColumnDefinition[] definitions) => _definitions = definitions;
 
         /// <summary>The custom slugs stored as switched off; empty shows every column.</summary>
         public IReadOnlyList<string> Hidden { get; init; } = [];

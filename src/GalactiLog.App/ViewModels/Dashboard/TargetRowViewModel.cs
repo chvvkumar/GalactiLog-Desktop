@@ -63,7 +63,7 @@ public sealed partial class TargetRowViewModel : ObservableObject, IDisposable
     /// of layout on a 50 row page). The badge and session lists are rebuilt from the new record,
     /// the custom cells are reseeded in place through <see cref="RebuildCustomCells"/>, and one
     /// empty-name change tells every binding to re-read.</summary>
-    internal void Update(TargetRow row, IReadOnlyList<CustomValueRow>? customValues)
+    internal void Update(TargetRow row, CustomCellContext? custom, IReadOnlyList<CustomValueRow>? customValues)
     {
         Row = row;
         var order = FilterOrder.Comparer(_aliases?.Invoke());
@@ -76,7 +76,9 @@ public sealed partial class TargetRowViewModel : ObservableObject, IDisposable
         {
             CustomCells = _sessionCells.GetValueOrDefault(session.SessionDate)?.Cells ?? [],
         })];
-        RebuildCustomCells(_custom, customValues);
+        // The list's current wiring, not the one this row was built with: a column created in
+        // Settings since then exists only in the new one.
+        RebuildCustomCells(custom, customValues);
         RefreshSessionCells();
         OnPropertyChanged(string.Empty);
     }

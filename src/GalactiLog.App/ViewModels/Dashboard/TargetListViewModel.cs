@@ -566,7 +566,7 @@ public sealed partial class TargetListViewModel : ObservableObject, IDisposable
         {
             for (var i = 0; i < Rows.Count; i++)
             {
-                Rows[i].Update(page.Rows[i], ValuesFor(page.Rows[i].TargetId));
+                Rows[i].Update(page.Rows[i], _customContext, ValuesFor(page.Rows[i].TargetId));
             }
 
             TotalGroups = page.TotalGroups;
